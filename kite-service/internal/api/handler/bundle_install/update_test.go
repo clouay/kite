@@ -192,6 +192,7 @@ func moderationInstallOf(t *testing.T, b *bundle.Bundle, variables ...*model.Var
 		100,
 		nil,
 		nil,
+		nil,
 	)
 	return h, installs
 }

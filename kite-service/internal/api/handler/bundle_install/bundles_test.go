@@ -147,7 +147,7 @@ func bundlesHandler(commandCount int) (*BundleInstallHandler, *userBundleStore) 
 	bundles := &userBundleStore{bundles: map[string]*model.Bundle{}, versions: map[string]map[int][]byte{}}
 	h := NewBundleInstallHandler(
 		nil, bundles, commands, &appEventListenerStore{}, &appMessageStore{}, &memoryVariableStore{},
-		&bannedUserStore{bans: map[string]string{}}, nil, nil, nil, nil, 2, nil, nil,
+		&bannedUserStore{bans: map[string]string{}}, nil, nil, nil, nil, 2, nil, nil, nil,
 	)
 	return h, bundles
 }

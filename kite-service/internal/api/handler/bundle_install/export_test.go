@@ -33,7 +33,7 @@ func TestAddUsed(t *testing.T) {
 	}}}
 
 	items := bundle.ExportItems{Commands: []*model.Command{cmd}}
-	addUsed(&items, []*model.Message{panel, reply, unused}, []*model.Variable{clicks, xp})
+	addUsed(&items, []*model.Message{panel, reply, unused}, []*model.Variable{clicks, xp}, nil)
 
 	assert.Equal(t, []*model.Message{panel, reply}, items.Messages)
 	assert.Equal(t, []*model.Variable{xp, clicks}, items.Variables)

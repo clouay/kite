@@ -117,10 +117,14 @@ export function updateSelection(
   const items = install.items.filter((item) => !item.deleted);
   const outdated = install.bundle_version < template.version;
   // Items that are no longer in the template stay as they are, and so do
-  // variables, which only have a name.
+  // variables, which only have a name, and image templates, which are
+  // designed in the app.
   const updatable = outdated
     ? items.filter(
-        (item) => item.type !== "variable" && templateItem(template, item.key)
+        (item) =>
+          item.type !== "variable" &&
+          item.type !== "image" &&
+          templateItem(template, item.key)
       )
     : [];
   const edited = updatable.filter((item) => item.edited);
@@ -167,6 +171,14 @@ export function templateItem(template: Template, key: string) {
     return {
       label: `${variable.name} stored variable`,
       ...variable,
+      parameterKeys: [],
+    };
+  }
+  const image = template.images.find((i) => i.key === key);
+  if (image) {
+    return {
+      label: `${image.name} image template`,
+      ...image,
       parameterKeys: [],
     };
   }

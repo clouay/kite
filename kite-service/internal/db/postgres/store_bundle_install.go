@@ -166,6 +166,11 @@ func (c *Client) createBundleInstallContentsWithTx(ctx context.Context, tx pgx.T
 			return fmt.Errorf("failed to create variable: %w", err)
 		}
 	}
+	for i, img := range contents.Images {
+		if contents.Images[i], err = c.createImageTemplateWithTx(ctx, tx, img); err != nil {
+			return fmt.Errorf("failed to create image template: %w", err)
+		}
+	}
 	for i, msg := range contents.Messages {
 		if contents.Messages[i], err = c.createMessageWithTx(ctx, tx, msg); err != nil {
 			return fmt.Errorf("failed to create message: %w", err)
@@ -299,6 +304,13 @@ func (c *Client) DeleteBundleInstall(ctx context.Context, id string, keepIDs []s
 	if err != nil {
 		return fmt.Errorf("failed to delete variables: %w", err)
 	}
+	err = q.DeleteImageTemplatesByBundleInstall(ctx, pgmodel.DeleteImageTemplatesByBundleInstallParams{
+		BundleInstallID: pgtype.Text{String: id, Valid: true},
+		KeepIds:         keepIDs,
+	})
+	if err != nil {
+		return fmt.Errorf("failed to delete image templates: %w", err)
+	}
 	if err := q.DeleteBundleInstall(ctx, id); err != nil {
 		return fmt.Errorf("failed to delete install: %w", err)
 	}
@@ -367,6 +379,14 @@ func (c *Client) InstalledContentsByApp(ctx context.Context, appID string) (stor
 	res.Variables = make([]*model.Variable, len(variables))
 	for i, row := range variables {
 		res.Variables[i] = rowToVariable(row)
+	}
+
+	images, err := c.Q.GetInstalledImageTemplatesByApp(ctx, appID)
+	if err != nil {
+		return res, fmt.Errorf("failed to get image templates: %w", err)
+	}
+	if res.Images, err = decodeAll(images, rowToImageTemplate); err != nil {
+		return res, fmt.Errorf("failed to decode image templates: %w", err)
 	}
 
 	return res, nil

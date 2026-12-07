@@ -474,6 +474,11 @@ export const bundleContentSchema = z.object({
   variables: z.array(
     z.object({ id: z.string(), name: z.string(), scoped: z.boolean() })
   ),
+  // Image templates the Generate Image blocks use. They're added with the
+  // items that use them.
+  images: z
+    .array(z.object({ id: z.string(), name: z.string() }).passthrough())
+    .optional(),
 });
 
 export type BundleContent = z.infer<typeof bundleContentSchema>;
@@ -574,6 +579,7 @@ export type Template = {
     flowSources: Record<string, FlowData>;
   }[];
   variables: { key: string; name: string; scoped: boolean }[];
+  images: { key: string; name: string }[];
 };
 
 // relatedTemplates are the templates the page of one suggests: more by the
@@ -750,6 +756,7 @@ export function loadTemplate(
       name,
       scoped,
     })),
+    images: (file.images ?? []).map(({ id, name }) => ({ key: id, name })),
   };
 }
 

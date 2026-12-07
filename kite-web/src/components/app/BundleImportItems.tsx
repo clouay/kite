@@ -162,6 +162,13 @@ export default function ImportItems({
               {bundle.variables.map((v) => v.name).join(", ")}.
             </p>
           )}
+          {!!bundle.images.length && (
+            <p className="text-sm text-muted-foreground mt-3">
+              Also adds the image{" "}
+              {bundle.images.length === 1 ? "template" : "templates"}{" "}
+              {bundle.images.map((i) => i.name).join(", ")}.
+            </p>
+          )}
         </div>
 
         {exceeded && <PlanLimitNotice exceeded={exceeded} from="import" />}

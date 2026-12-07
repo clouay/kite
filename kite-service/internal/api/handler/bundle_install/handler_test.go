@@ -45,3 +45,19 @@ func TestBundleIDsRemap(t *testing.T) {
 	}}
 	assert.Error(t, ids.remap(&other))
 }
+
+func TestBundleIDsRemapImages(t *testing.T) {
+	ids := newBundleIDs()
+	ids.images["card"] = "img_1"
+
+	flowSource := flow.FlowData{Nodes: []flow.FlowNode{
+		{ID: "img", Type: flow.FlowNodeTypeActionImageGenerate, Data: flow.FlowNodeData{ImageTemplateID: "card"}},
+	}}
+	require.NoError(t, ids.remap(&flowSource))
+	assert.Equal(t, "img_1", flowSource.Nodes[0].Data.ImageTemplateID)
+
+	other := flow.FlowData{Nodes: []flow.FlowNode{
+		{ID: "img", Type: flow.FlowNodeTypeActionImageGenerate, Data: flow.FlowNodeData{ImageTemplateID: "elsewhere"}},
+	}}
+	assert.Error(t, ids.remap(&other))
+}

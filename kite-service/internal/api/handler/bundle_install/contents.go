@@ -30,8 +30,8 @@ type installedItem struct {
 	hash string
 }
 
-// appContents returns all commands, event listeners, messages and variables
-// of the app.
+// appContents returns all commands, event listeners, messages, variables and
+// image templates of the app.
 func (h *BundleInstallHandler) appContents(c *handler.Context) (store.BundleInstallContents, error) {
 	var res store.BundleInstallContents
 	var err error
@@ -46,6 +46,11 @@ func (h *BundleInstallHandler) appContents(c *handler.Context) (store.BundleInst
 	}
 	if res.Variables, err = h.variableStore.VariablesByAppWithoutTotals(c.Context(), c.App.ID); err != nil {
 		return res, fmt.Errorf("failed to get variables: %w", err)
+	}
+	if h.imageStore != nil {
+		if res.Images, err = h.imageStore.ImageTemplatesByApp(c.Context(), c.App.ID); err != nil {
+			return res, fmt.Errorf("failed to get image templates: %w", err)
+		}
 	}
 	return res, nil
 }
@@ -97,6 +102,9 @@ func (ic *installedContents) replace(contents store.BundleInstallContents) error
 	for _, variable := range contents.Variables {
 		ic.items[variable.ID] = installedItem{variable.BundleInstallID.String, model.BundleInstallItemTypeVariable, ""}
 	}
+	for _, img := range contents.Images {
+		ic.items[img.ID] = installedItem{img.BundleInstallID.String, model.BundleInstallItemTypeImage, ""}
+	}
 	return nil
 }
 
@@ -110,10 +118,10 @@ func (ic *installedContents) hash(installID string, item model.BundleInstallItem
 	return i.hash, true
 }
 
-// bundleIDs returns the IDs of the messages and variables of the install that
-// the app still has.
+// bundleIDs returns the IDs of the messages, variables and image templates of
+// the install that the app still has.
 func (ic *installedContents) bundleIDs(install *model.BundleInstall) bundleIDs {
-	ids := bundleIDs{messages: map[string]string{}, variables: map[string]string{}}
+	ids := newBundleIDs()
 	for _, item := range install.Items {
 		if _, ok := ic.hash(install.ID, item); !ok {
 			continue
@@ -123,16 +131,24 @@ func (ic *installedContents) bundleIDs(install *model.BundleInstall) bundleIDs {
 			ids.messages[item.Key] = item.ID
 		case model.BundleInstallItemTypeVariable:
 			ids.variables[item.Key] = item.ID
+		case model.BundleInstallItemTypeImage:
+			ids.images[item.Key] = item.ID
 		}
 	}
 	return ids
 }
 
-// bundleIDs are the IDs of messages and variables of a bundle in the app, by
-// their key in the bundle. Blocks of the bundle use them by their key.
+// bundleIDs are the IDs of messages, variables and image templates of a bundle
+// in the app, by their key in the bundle. Blocks of the bundle use them by
+// their key.
 type bundleIDs struct {
 	messages  map[string]string
 	variables map[string]string
+	images    map[string]string
+}
+
+func newBundleIDs() bundleIDs {
+	return bundleIDs{messages: map[string]string{}, variables: map[string]string{}, images: map[string]string{}}
 }
 
 // remapAll is remap for the flows of a message.
@@ -146,9 +162,9 @@ func (ids bundleIDs) remapAll(flowSources map[string]flow.FlowData) error {
 	return nil
 }
 
-// missing returns the keys of the messages and variables of the bundle that
-// the flows use and the app doesn't have, also through the buttons of those
-// messages.
+// missing returns the keys of the messages, variables and image templates of
+// the bundle that the flows use and the app doesn't have, also through the
+// buttons of those messages.
 func (ids bundleIDs) missing(b *bundle.Bundle, flows []flow.FlowData) ([]string, error) {
 	var keys []string
 	add := func(key string, have map[string]string, inBundle bool) bool {
@@ -176,13 +192,16 @@ func (ids bundleIDs) missing(b *bundle.Bundle, flows []flow.FlowData) ([]string,
 				_, ok = b.Variable(key)
 				add(key, ids.variables, ok)
 			}
+			_, ok = b.Image(node.Data.ImageTemplateID)
+			add(node.Data.ImageTemplateID, ids.images, ok)
 		}
 	}
 	return keys, nil
 }
 
-// remap points the blocks that use a message or variable of the bundle at the
-// one in the app. Blocks can't use others, they don't exist in the app.
+// remap points the blocks that use a message, variable or image template of
+// the bundle at the one in the app. Blocks can't use others, they don't exist
+// in the app.
 func (ids bundleIDs) remap(flowSource *flow.FlowData) error {
 	for i, node := range flowSource.Nodes {
 		if key := node.Data.MessageTemplateID; key != "" {
@@ -191,6 +210,13 @@ func (ids bundleIDs) remap(flowSource *flow.FlowData) error {
 				return handler.ErrBadRequest("unknown_message", fmt.Sprintf("block %s uses message %s of the template, which the app doesn't have", node.ID, key))
 			}
 			flowSource.Nodes[i].Data.MessageTemplateID = id
+		}
+		if key := node.Data.ImageTemplateID; key != "" {
+			id, ok := ids.images[key]
+			if !ok {
+				return handler.ErrBadRequest("unknown_image", fmt.Sprintf("block %s uses image template %s of the template, which the app doesn't have", node.ID, key))
+			}
+			flowSource.Nodes[i].Data.ImageTemplateID = id
 		}
 		err := flowSource.Nodes[i].Data.RemapVariableIDs(func(key string) (string, error) {
 			id, ok := ids.variables[key]

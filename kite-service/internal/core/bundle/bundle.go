@@ -15,6 +15,7 @@ import (
 	"github.com/kitecloud/kite/kite-service/internal/model"
 	"github.com/kitecloud/kite/kite-service/internal/store"
 	"github.com/kitecloud/kite/kite-service/pkg/flow"
+	"github.com/kitecloud/kite/kite-service/pkg/image"
 	"github.com/kitecloud/kite/kite-service/pkg/message"
 	"gopkg.in/guregu/null.v4"
 )
@@ -32,6 +33,9 @@ type Bundle struct {
 	EventListeners []EventListener `json:"event_listeners"`
 	Messages       []Message       `json:"messages"`
 	Variables      []Variable      `json:"variables"`
+	// Images are the image templates the Generate Image blocks of the bundle
+	// use by their ID. Bundles from before image templates don't have any.
+	Images []Image `json:"images,omitempty"`
 	// SharedBot is set on official bundles that apps on the Kite bot can add.
 	// They only use what the Kite bot can run, which a test checks.
 	SharedBot bool `json:"shared_bot,omitempty"`
@@ -51,6 +55,19 @@ type Variable struct {
 	ID     string `json:"id"`
 	Name   string `json:"name"`
 	Scoped bool   `json:"scoped"`
+}
+
+// Image is an image template the blocks of the bundle use by its ID. It's
+// added with the items that use it, like a variable.
+type Image struct {
+	ID          string          `json:"id"`
+	Name        string          `json:"name"`
+	Description null.String     `json:"description"`
+	Width       int             `json:"width"`
+	Height      int             `json:"height"`
+	Format      string          `json:"format"`
+	Data        json.RawMessage `json:"data"`
+	SampleData  json.RawMessage `json:"sample_data,omitempty"`
 }
 
 // Parameter is a parameter the flows of the bundle use as {{params.<key>}}.
@@ -232,13 +249,23 @@ func SyncOfficial(ctx context.Context, s store.BundleStore, sharedBotIntents mod
 	return nil
 }
 
-// HasItem returns whether the bundle has a command, event listener, message or
-// variable with the key.
+// HasItem returns whether the bundle has a command, event listener, message,
+// variable or image template with the key.
 func (b *Bundle) HasItem(key string) bool {
 	return slices.ContainsFunc(b.Commands, func(c Command) bool { return c.ID == key }) ||
 		slices.ContainsFunc(b.EventListeners, func(l EventListener) bool { return l.ID == key }) ||
 		slices.ContainsFunc(b.Messages, func(m Message) bool { return m.ID == key }) ||
-		slices.ContainsFunc(b.Variables, func(v Variable) bool { return v.ID == key })
+		slices.ContainsFunc(b.Variables, func(v Variable) bool { return v.ID == key }) ||
+		slices.ContainsFunc(b.Images, func(i Image) bool { return i.ID == key })
+}
+
+// Image returns the image template with the key.
+func (b *Bundle) Image(key string) (Image, bool) {
+	i := slices.IndexFunc(b.Images, func(img Image) bool { return img.ID == key })
+	if i == -1 {
+		return Image{}, false
+	}
+	return b.Images[i], true
 }
 
 // Message returns the message with the key.
@@ -284,6 +311,20 @@ type Selection struct {
 	EventListeners []SelectedEventListener
 	Messages       []SelectedMessage
 	Variables      []Variable
+	// Images has the image templates that were asked for and the ones the
+	// selected flows use, which always come with them.
+	Images []SelectedImage
+}
+
+type SelectedImage struct {
+	ID          string
+	Name        string
+	Description null.String
+	Width       int
+	Height      int
+	Format      string
+	Data        image.ImageData
+	SampleData  map[string]any
 }
 
 type SelectedCommand struct {
@@ -440,6 +481,40 @@ func (b *Bundle) Select(keys []string, values map[string]string) (*Selection, er
 		if pick(v.ID) {
 			sel.Variables = append(sel.Variables, v)
 		}
+	}
+
+	// Image templates come with the flows that use them, apps don't pick them.
+	usedImages := map[string]bool{}
+	for _, f := range sel.Flows() {
+		for _, node := range f.Nodes {
+			if key := node.Data.ImageTemplateID; key != "" {
+				usedImages[key] = true
+			}
+		}
+	}
+	for _, img := range b.Images {
+		if !pick(img.ID) && !usedImages[img.ID] {
+			continue
+		}
+		selected := SelectedImage{
+			ID:          img.ID,
+			Name:        img.Name,
+			Description: img.Description,
+			Width:       img.Width,
+			Height:      img.Height,
+			Format:      img.Format,
+		}
+		if len(img.Data) > 0 {
+			if err := json.Unmarshal(img.Data, &selected.Data); err != nil {
+				return nil, fmt.Errorf("failed to decode bundle image template: %w", err)
+			}
+		}
+		if len(img.SampleData) > 0 {
+			if err := json.Unmarshal(img.SampleData, &selected.SampleData); err != nil {
+				return nil, fmt.Errorf("failed to decode bundle image template: %w", err)
+			}
+		}
+		sel.Images = append(sel.Images, selected)
 	}
 
 	if len(wanted) > 0 {

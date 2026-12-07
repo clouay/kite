@@ -58,7 +58,8 @@ function BundleExportForm() {
     const added =
       (bundle?.messages.length ?? 0) -
       selectedMessages +
-      (bundle?.variables.length ?? 0);
+      (bundle?.variables.length ?? 0) +
+      (bundle?.images.length ?? 0);
     const exported = selected.size;
 
     return (
@@ -71,8 +72,8 @@ function BundleExportForm() {
           <div className="space-y-2 text-sm text-muted-foreground">
             {added > 0 && (
               <p>
-                The message templates and stored variables they use are
-                included.
+                The message templates, stored variables and image templates they
+                use are included.
               </p>
             )}
             {!!parameters.length && (

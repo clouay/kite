@@ -1764,7 +1764,11 @@ function InnerImageCanvas({ apiRef, onLayerTap }: ImageCanvasProps) {
             </ControlButton>
             <ControlButton
               onClick={() =>
-                fitView({ padding: isMobile ? 0.12 : 0.25, duration: 200, maxZoom: 1 })
+                fitView({
+                  padding: isMobile ? 0.12 : 0.25,
+                  duration: 200,
+                  maxZoom: 1,
+                })
               }
               title="Fit View"
             >

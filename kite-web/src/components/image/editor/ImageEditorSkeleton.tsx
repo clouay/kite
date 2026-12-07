@@ -12,9 +12,7 @@ export interface ImageEditorSkeletonHint {
 
 const HINT_STORAGE_PREFIX = "kite_img_skeleton_";
 
-function getTemplateRadius(
-  template: Pick<ImageTemplate, "data">
-): number {
+function getTemplateRadius(template: Pick<ImageTemplate, "data">): number {
   const data = template.data as any;
   if (typeof data?.border_radius === "number") return data.border_radius;
   const bg = (data?.layers as Layer[] | undefined)?.find(
@@ -92,8 +90,7 @@ export default function ImageEditorSkeleton({
   const h = hint?.height && hint.height > 0 ? hint.height : 280;
   const borderRadius =
     typeof hint?.borderRadius === "number" ? hint.borderRadius : 16;
-  const layerCount =
-    typeof hint?.layerCount === "number" ? hint.layerCount : 5;
+  const layerCount = typeof hint?.layerCount === "number" ? hint.layerCount : 5;
   const rowCount = Math.min(7, Math.max(2, layerCount));
   const ratio = w / h;
 
@@ -170,7 +167,8 @@ export default function ImageEditorSkeleton({
 
               <div className="flex-1 min-h-0 pl-3 pr-3 pb-5 space-y-1 overflow-hidden">
                 {Array.from({ length: rowCount }).map((_, idx) => {
-                  const widths = LAYER_ROW_WIDTHS[idx % LAYER_ROW_WIDTHS.length];
+                  const widths =
+                    LAYER_ROW_WIDTHS[idx % LAYER_ROW_WIDTHS.length];
                   return (
                     <div
                       key={idx}
@@ -229,7 +227,9 @@ export default function ImageEditorSkeleton({
                 className="ring-1 ring-border/80 shadow-2xl overflow-hidden bg-card/80 dark:bg-[#111214] relative max-w-full max-h-full"
                 style={{
                   aspectRatio: `${w} / ${h}`,
-                  width: `min(100cqw, calc(100cqh * ${ratio}), ${Math.round(w * 0.85)}px)`,
+                  width: `min(100cqw, calc(100cqh * ${ratio}), ${Math.round(
+                    w * 0.85
+                  )}px)`,
                   borderRadius: `${Math.min(Math.max(borderRadius, 0), 32)}px`,
                 }}
               >

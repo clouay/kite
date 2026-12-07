@@ -1484,7 +1484,9 @@ export function AddLayerTab({
       <div className={cn("flex-none", hideHeader ? "px-4 py-3" : "p-5")}>
         {!hideHeader && (
           <>
-            <div className="text-xl font-bold text-foreground mb-2">Add Layer</div>
+            <div className="text-xl font-bold text-foreground mb-2">
+              Add Layer
+            </div>
             <div className="text-muted-foreground mb-5">
               Choose an element to place on your canvas.
             </div>
@@ -2266,7 +2268,11 @@ export function CanvasProperties({
           >
             <div className="flex items-center space-x-2">
               <CollapsibleTrigger asChild>
-                <Button variant="ghost" size="sm" className="space-x-2 -ml-2 font-medium">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="space-x-2 -ml-2 font-medium"
+                >
                   {showAdvanced ? (
                     <ChevronDownIcon className="h-4 w-4" />
                   ) : (
@@ -4569,7 +4575,9 @@ export function LayerProperties({
                           <span>{layerVarTag}</span>
                         </button>
                       </TooltipTrigger>
-                      <TooltipContent>Click to copy template variable</TooltipContent>
+                      <TooltipContent>
+                        Click to copy template variable
+                      </TooltipContent>
                     </Tooltip>
                   )}
                 </div>

@@ -64,9 +64,7 @@ export default function ImageMobileBottomBar({
       : null;
 
   const selectionTitle =
-    selectedLayerId === "canvas"
-      ? "Canvas"
-      : selectedLayer?.name || "Layer";
+    selectedLayerId === "canvas" ? "Canvas" : selectedLayer?.name || "Layer";
 
   return (
     <div

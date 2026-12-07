@@ -91,8 +91,7 @@ export default function ImageNav({
     a.click();
   };
 
-  const ratio =
-    template.height > 0 ? template.width / template.height : 16 / 9;
+  const ratio = template.height > 0 ? template.width / template.height : 16 / 9;
 
   return (
     <>
@@ -106,7 +105,9 @@ export default function ImageNav({
             aria-label="Back to App"
           >
             <ArrowLeftIcon className="h-5 w-5 flex-none" />
-            <span className="hidden md:inline whitespace-nowrap">Back to App</span>
+            <span className="hidden md:inline whitespace-nowrap">
+              Back to App
+            </span>
           </button>
 
           {isSaving ? (
@@ -115,7 +116,9 @@ export default function ImageNav({
               title="Saving Changes"
             >
               <RefreshCwIcon className="h-5 w-5 animate-spin flex-none" />
-              <span className="hidden md:inline whitespace-nowrap">Saving Changes</span>
+              <span className="hidden md:inline whitespace-nowrap">
+                Saving Changes
+              </span>
             </div>
           ) : hasUnsavedChanges ? (
             <button
@@ -137,7 +140,9 @@ export default function ImageNav({
               title="No Unsaved Changes"
             >
               <CheckIcon className="h-5 w-5 flex-none" />
-              <span className="hidden md:inline whitespace-nowrap">No Unsaved Changes</span>
+              <span className="hidden md:inline whitespace-nowrap">
+                No Unsaved Changes
+              </span>
             </div>
           )}
         </div>

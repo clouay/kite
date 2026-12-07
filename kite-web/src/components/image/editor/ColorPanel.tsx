@@ -859,7 +859,9 @@ export function ColorPanelBody({
                   }}
                 >
                   <SelectTrigger
-                    onMouseEnter={() => setHighlightedLayerId(activePhoto.layerId || null)}
+                    onMouseEnter={() =>
+                      setHighlightedLayerId(activePhoto.layerId || null)
+                    }
                     onMouseLeave={() => setHighlightedLayerId(null)}
                     className="h-6 w-auto max-w-[200px] gap-1.5 px-2 py-0 text-[11px] border-border/60 bg-muted/40 cursor-pointer"
                   >
@@ -901,7 +903,9 @@ export function ColorPanelBody({
                 </Select>
               ) : (
                 <div
-                  onMouseEnter={() => setHighlightedLayerId(activePhoto.layerId || null)}
+                  onMouseEnter={() =>
+                    setHighlightedLayerId(activePhoto.layerId || null)
+                  }
                   onMouseLeave={() => setHighlightedLayerId(null)}
                   className="flex items-center gap-1.5 text-[11px] text-muted-foreground truncate max-w-[190px] cursor-default rounded px-1 py-0.5 transition-colors hover:bg-muted/60 hover:text-foreground"
                 >
@@ -931,7 +935,9 @@ export function ColorPanelBody({
                       key={kind}
                       type="button"
                       onClick={() => commit(token)}
-                      onMouseEnter={() => setHighlightedLayerId(activePhoto.layerId || null)}
+                      onMouseEnter={() =>
+                        setHighlightedLayerId(activePhoto.layerId || null)
+                      }
                       onMouseLeave={() => setHighlightedLayerId(null)}
                       title={`${hint}. Updates automatically from ${activePhoto.layerName}.`}
                       aria-pressed={active}

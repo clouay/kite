@@ -27,9 +27,9 @@ export interface Gradient {
   stops: GradientStop[];
 }
 export interface RepeaterTemplate {
-  show_rank?: boolean;
+  show_rank: boolean;
   rank_color?: string;
-  show_avatar?: boolean;
+  show_avatar: boolean;
   avatar_field?: string;
   name_field?: string;
   name_color?: string;
@@ -116,6 +116,10 @@ export interface ImageTemplateData {
   data: ImageData;
   sample_data?: { [key: string]: any};
 }
+
+//////////
+// source: fallback_face.go
+
 
 //////////
 // source: render.go

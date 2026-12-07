@@ -805,7 +805,6 @@ export function usePluginInstanceQuery(appId: string, pluginId: string) {
   });
 }
 
-
 export function useImageTemplatesQuery(appId: string) {
   return useQuery({
     queryKey: ["apps", appId, "images"],
@@ -819,7 +818,9 @@ export function useImageTemplateQuery(appId: string, imageId: string) {
   return useQuery({
     queryKey: ["apps", appId, "images", imageId],
     queryFn: () =>
-      apiRequest<ImageTemplateGetResponse>(`/v1/apps/${appId}/images/${imageId}`),
+      apiRequest<ImageTemplateGetResponse>(
+        `/v1/apps/${appId}/images/${imageId}`
+      ),
     enabled: !!appId && !!imageId,
   });
 }

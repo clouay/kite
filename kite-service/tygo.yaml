@@ -16,6 +16,7 @@ packages:
       flow.FlowData: "FlowData"
       flow.HTTPRequestData: "HTTPRequestData"
       flow.TestNote: "TestNote"
+      image.ImageData: "ImageData"
       message.MessageData: "MessageData"
       plugin.ConfigValues: "PluginConfigValues"
       plugin.Metadata: "PluginMetadata"
@@ -26,6 +27,7 @@ packages:
       - "base.go"
     frontmatter: |
       import { FlowData, HTTPRequestData, TestNote } from './flow.gen';
+      import { ImageData } from './image.gen';
       import { MessageData } from './message.gen';
       import { ConfigValues as PluginConfigValues, Metadata as PluginMetadata, Config as PluginConfig, Command as PluginCommand, Event as PluginEvent } from './plugin.gen';
       interface Empty {}

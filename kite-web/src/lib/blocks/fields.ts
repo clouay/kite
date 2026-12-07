@@ -242,10 +242,7 @@ export const messageTemplateField: BlockField = {
 
 export const imageTemplateField: BlockField = {
   name: "image_template_id",
-  schema: userPicked(
-    z.string(),
-    "The image template to use for this image."
-  ),
+  schema: userPicked(z.string(), "The image template to use for this image."),
 };
 
 export function requireMessage(schema: SettingsSchema) {

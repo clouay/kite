@@ -566,30 +566,38 @@ export function useFlowLogEntries(filter: FlowLogEntriesFilter) {
   return useResponseData(query);
 }
 
-
 export function useImageTemplates(
-  appIdOrCallback?: string | ((res: APIResponse<ImageTemplateListResponse>) => void),
+  appIdOrCallback?:
+    | string
+    | ((res: APIResponse<ImageTemplateListResponse>) => void),
   maybeCallback?: (res: APIResponse<ImageTemplateListResponse>) => void
 ) {
   const router = useRouter();
-  const appId = typeof appIdOrCallback === "string" ? appIdOrCallback : (router.query.appId as string);
-  const callback = typeof appIdOrCallback === "function" ? appIdOrCallback : maybeCallback;
+  const appId =
+    typeof appIdOrCallback === "string"
+      ? appIdOrCallback
+      : (router.query.appId as string);
+  const callback =
+    typeof appIdOrCallback === "function" ? appIdOrCallback : maybeCallback;
 
   const query = useImageTemplatesQuery(appId);
   return useResponseData(query, callback);
 }
 
 export function useImageTemplate(
-  imageIdOrCallback?: string | ((res: APIResponse<ImageTemplateGetResponse>) => void),
+  imageIdOrCallback?:
+    | string
+    | ((res: APIResponse<ImageTemplateGetResponse>) => void),
   maybeCallback?: (res: APIResponse<ImageTemplateGetResponse>) => void
 ) {
   const router = useRouter();
-  const imageId = typeof imageIdOrCallback === "string" ? imageIdOrCallback : (router.query.imageId as string);
-  const callback = typeof imageIdOrCallback === "function" ? imageIdOrCallback : maybeCallback;
+  const imageId =
+    typeof imageIdOrCallback === "string"
+      ? imageIdOrCallback
+      : (router.query.imageId as string);
+  const callback =
+    typeof imageIdOrCallback === "function" ? imageIdOrCallback : maybeCallback;
 
-  const query = useImageTemplateQuery(
-    router.query.appId as string,
-    imageId
-  );
+  const query = useImageTemplateQuery(router.query.appId as string, imageId);
   return useResponseData(query, callback);
 }

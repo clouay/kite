@@ -2131,7 +2131,6 @@ export function useOAuthAuthorizeMutation(query: string) {
   });
 }
 
-
 export function useImageTemplateCreateMutation(appId: string) {
   const client = useQueryClient();
 
@@ -2167,7 +2166,9 @@ export function useImageTemplateUpdateMutation(appId: string, imageId: string) {
       ),
     onSuccess: () => {
       client.invalidateQueries({ queryKey: ["apps", appId, "images"] });
-      client.invalidateQueries({ queryKey: ["apps", appId, "images", imageId] });
+      client.invalidateQueries({
+        queryKey: ["apps", appId, "images", imageId],
+      });
     },
   });
 }
@@ -2188,7 +2189,6 @@ export function useImageTemplateDeleteMutation(appId: string) {
     },
   });
 }
-
 
 export function useImageTemplateRenderPreviewMutation(appId: string) {
   return useMutation({

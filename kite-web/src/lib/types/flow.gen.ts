@@ -115,6 +115,7 @@ export const FlowNodeTypeActionStatusSet: FlowNodeType = "action_status_set";
 export const FlowNodeTypeActionServerLeave: FlowNodeType = "action_server_leave";
 export const FlowNodeTypeActionServerProfileEdit: FlowNodeType = "action_server_profile_edit";
 export const FlowNodeTypeActionPersonaMessageCreate: FlowNodeType = "action_persona_message_create";
+export const FlowNodeTypeActionImageGenerate: FlowNodeType = "action_image_generate";
 export const FlowNodeTypeControlConditionCompare: FlowNodeType = "control_condition_compare";
 export const FlowNodeTypeControlConditionItemCompare: FlowNodeType = "control_condition_item_compare";
 export const FlowNodeTypeControlConditionUser: FlowNodeType = "control_condition_user";
@@ -212,6 +213,11 @@ export interface FlowNodeData {
    * Guild Get, and the guild of member, channel, role and voice blocks
    */
   guild_target?: string;
+  /**
+   * Image Generate
+   */
+  image_template_id?: string;
+  image_variables?: string;
   /**
    * Message & Response Create, Edit, Delete
    */

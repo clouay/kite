@@ -128,7 +128,6 @@ import {
   ExternalLinkIcon,
 } from "lucide-react";
 import { Badge } from "../ui/badge";
-import { toast } from "sonner";
 import { ImageTemplate } from "@/lib/types/wire.gen";
 import Link from "next/link";
 import {
@@ -3444,10 +3443,12 @@ function ImageTemplateInput({ data, updateData, errors }: InputProps) {
         field="image_template_id"
         title="Image Template"
         description="Select an image template to render."
-        options={templates?.filter((t): t is NonNullable<typeof t> => !!t).map((t) => ({
-          value: t.id,
-          label: t.name,
-        }))}
+        options={templates
+          ?.filter((t): t is NonNullable<typeof t> => !!t)
+          .map((t) => ({
+            value: t.id,
+            label: t.name,
+          }))}
         value={data.image_template_id || ""}
         updateValue={(v) => {
           updateData({ image_template_id: v || undefined });
@@ -3498,13 +3499,16 @@ function ImageVariablesInput({ data, updateData, errors }: InputProps) {
   const [isAddingCustom, setIsAddingCustom] = useState(false);
   const [customKeyName, setCustomKeyName] = useState("");
 
-  const selectedTemplate = templates?.find((t) => t?.id === data.image_template_id);
+  const selectedTemplate = templates?.find(
+    (t) => t?.id === data.image_template_id
+  );
   const layers = (selectedTemplate?.data as any)?.layers || [];
 
-  const tmplSlug = (selectedTemplate?.name || "image")
-    .toLowerCase()
-    .replace(/[^a-z0-9_]+/g, "_")
-    .replace(/^_+|_+$/g, "") || "image";
+  const tmplSlug =
+    (selectedTemplate?.name || "image")
+      .toLowerCase()
+      .replace(/[^a-z0-9_]+/g, "_")
+      .replace(/^_+|_+$/g, "") || "image";
 
   const slugify = (s: string) =>
     s
@@ -3534,7 +3538,9 @@ function ImageVariablesInput({ data, updateData, errors }: InputProps) {
     if (!str || typeof str !== "string") return [];
     const results = new Set<string>();
     // Double curly braces: {{user.username}}
-    const doubleMatches = Array.from(str.matchAll(/\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}/g));
+    const doubleMatches = Array.from(
+      str.matchAll(/\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}/g)
+    );
     for (const m of doubleMatches) {
       if (m[1]) results.add(m[1].trim());
     }
@@ -3592,7 +3598,12 @@ function ImageVariablesInput({ data, updateData, errors }: InputProps) {
       checkAndAdd(l.text_color, layerTitle, l.id, "Text Color");
       checkAndAdd(l.fill_color, layerTitle, l.id, "Fill Color");
       checkAndAdd(l.stroke_color, layerTitle, l.id, "Stroke Color");
-      checkAndAdd(l.visible_expression, layerTitle, l.id, "Visibility Condition");
+      checkAndAdd(
+        l.visible_expression,
+        layerTitle,
+        l.id,
+        "Visibility Condition"
+      );
 
       if (l.type === "text") {
         const phs = extractPlaceholders(l.content);
@@ -3603,7 +3614,10 @@ function ImageVariablesInput({ data, updateData, errors }: InputProps) {
               rows.push({
                 key: ph,
                 layerId: l.id,
-                title: phs.length === 1 ? layerTitle : `${layerTitle} · ${formatVarTitle(ph)}`,
+                title:
+                  phs.length === 1
+                    ? layerTitle
+                    : `${layerTitle} · ${formatVarTitle(ph)}`,
                 description: `Value for {{${ph}}} in layer "${layerTitle}"`,
                 defaultValue: ph,
               });
@@ -3629,7 +3643,10 @@ function ImageVariablesInput({ data, updateData, errors }: InputProps) {
               rows.push({
                 key: ph,
                 layerId: l.id,
-                title: phs.length === 1 ? layerTitle : `${layerTitle} · ${formatVarTitle(ph)}`,
+                title:
+                  phs.length === 1
+                    ? layerTitle
+                    : `${layerTitle} · ${formatVarTitle(ph)}`,
                 description: `Value for {{${ph}}} in image "${layerTitle}"`,
                 defaultValue: ph,
               });
@@ -3637,7 +3654,9 @@ function ImageVariablesInput({ data, updateData, errors }: InputProps) {
           }
         } else {
           const key =
-            baseKey.endsWith("_url") || baseKey.endsWith("_image") || baseKey === "avatar"
+            baseKey.endsWith("_url") ||
+            baseKey.endsWith("_image") ||
+            baseKey === "avatar"
               ? baseKey
               : `${baseKey}_url`;
           seenKeys.add(key);
@@ -3711,7 +3730,10 @@ function ImageVariablesInput({ data, updateData, errors }: InputProps) {
               rows.push({
                 key: ph,
                 layerId: l.id,
-                title: phs.length === 1 ? layerTitle : `${layerTitle} · ${formatVarTitle(ph)}`,
+                title:
+                  phs.length === 1
+                    ? layerTitle
+                    : `${layerTitle} · ${formatVarTitle(ph)}`,
                 description: `Value for {{${ph}}} in badge "${layerTitle}"`,
                 defaultValue: ph,
               });
@@ -3737,7 +3759,10 @@ function ImageVariablesInput({ data, updateData, errors }: InputProps) {
               rows.push({
                 key: ph,
                 layerId: l.id,
-                title: phs.length === 1 ? layerTitle : `${layerTitle} · ${formatVarTitle(ph)}`,
+                title:
+                  phs.length === 1
+                    ? layerTitle
+                    : `${layerTitle} · ${formatVarTitle(ph)}`,
                 description: `Value for {{${ph}}} for repeater rows`,
                 defaultValue: ph,
               });
@@ -3758,7 +3783,10 @@ function ImageVariablesInput({ data, updateData, errors }: InputProps) {
     }
 
     // 1. Add all keys from template sample_data
-    const sampleData = (selectedTemplate?.sample_data || {}) as Record<string, any>;
+    const sampleData = (selectedTemplate?.sample_data || {}) as Record<
+      string,
+      any
+    >;
     for (const [k, v] of Object.entries(sampleData)) {
       const cleanK = k.replace(/^\{\{\s*|\s*\}\}$/g, "");
       if (!seenKeys.has(cleanK)) {
@@ -3767,7 +3795,8 @@ function ImageVariablesInput({ data, updateData, errors }: InputProps) {
           key: cleanK,
           title: formatVarTitle(cleanK),
           description: `Template variable from sample data`,
-          defaultValue: typeof v === "object" ? JSON.stringify(v) : String(v ?? ""),
+          defaultValue:
+            typeof v === "object" ? JSON.stringify(v) : String(v ?? ""),
         });
       }
     }
@@ -3793,21 +3822,30 @@ function ImageVariablesInput({ data, updateData, errors }: InputProps) {
   const getRowValue = (row: ImageVariableField): string => {
     // 1. Direct key: e.g. "username" or "user_avatar_url"
     if (parsedValues[row.key] !== undefined) return parsedValues[row.key];
-    if (parsedValues[`{{${row.key}}}`] !== undefined) return parsedValues[`{{${row.key}}}`];
+    if (parsedValues[`{{${row.key}}}`] !== undefined)
+      return parsedValues[`{{${row.key}}}`];
 
     // 2. Legacy key: e.g. "rank_card.layer_1.text"
-    if (row.legacyKey && parsedValues[row.legacyKey] !== undefined) return parsedValues[row.legacyKey];
-    if (row.legacyKey && parsedValues[`{{${row.legacyKey}}}`] !== undefined) return parsedValues[`{{${row.legacyKey}}}`];
+    if (row.legacyKey && parsedValues[row.legacyKey] !== undefined)
+      return parsedValues[row.legacyKey];
+    if (row.legacyKey && parsedValues[`{{${row.legacyKey}}}`] !== undefined)
+      return parsedValues[`{{${row.legacyKey}}}`];
 
     // 3. Layer ID: e.g. "layer_1"
-    if (row.layerId && parsedValues[row.layerId] !== undefined) return parsedValues[row.layerId];
-    if (row.layerId && parsedValues[`{{${row.layerId}}}`] !== undefined) return parsedValues[`{{${row.layerId}}}`];
+    if (row.layerId && parsedValues[row.layerId] !== undefined)
+      return parsedValues[row.layerId];
+    if (row.layerId && parsedValues[`{{${row.layerId}}}`] !== undefined)
+      return parsedValues[`{{${row.layerId}}}`];
 
     // 4. Suffix matching for any key stored in parsedValues
     if (row.layerId) {
       for (const [k, v] of Object.entries(parsedValues)) {
         const cleanK = k.replace(/^\{\{\s*|\s*\}\}$/g, "");
-        if (cleanK === row.layerId || cleanK.endsWith(`.${row.layerId}`) || cleanK.includes(`.${row.layerId}.`)) {
+        if (
+          cleanK === row.layerId ||
+          cleanK.endsWith(`.${row.layerId}`) ||
+          cleanK.includes(`.${row.layerId}.`)
+        ) {
           return v;
         }
       }
@@ -3831,7 +3869,10 @@ function ImageVariablesInput({ data, updateData, errors }: InputProps) {
       delete next[`{{${row.layerId}}}`];
       for (const k of Object.keys(next)) {
         const cleanK = k.replace(/^\{\{\s*|\s*\}\}$/g, "");
-        if (cleanK.endsWith(`.${row.layerId}`) || cleanK.includes(`.${row.layerId}.`)) {
+        if (
+          cleanK.endsWith(`.${row.layerId}`) ||
+          cleanK.includes(`.${row.layerId}.`)
+        ) {
           delete next[k];
         }
       }
@@ -3842,7 +3883,10 @@ function ImageVariablesInput({ data, updateData, errors }: InputProps) {
     }
 
     updateData({
-      image_variables: Object.keys(next).length > 0 ? JSON.stringify(next, null, 2) : undefined,
+      image_variables:
+        Object.keys(next).length > 0
+          ? JSON.stringify(next, null, 2)
+          : undefined,
     });
   };
 
@@ -3859,13 +3903,19 @@ function ImageVariablesInput({ data, updateData, errors }: InputProps) {
       delete next[`{{${row.layerId}}}`];
       for (const k of Object.keys(next)) {
         const cleanK = k.replace(/^\{\{\s*|\s*\}\}$/g, "");
-        if (cleanK.endsWith(`.${row.layerId}`) || cleanK.includes(`.${row.layerId}.`)) {
+        if (
+          cleanK.endsWith(`.${row.layerId}`) ||
+          cleanK.includes(`.${row.layerId}.`)
+        ) {
           delete next[k];
         }
       }
     }
     updateData({
-      image_variables: Object.keys(next).length > 0 ? JSON.stringify(next, null, 2) : undefined,
+      image_variables:
+        Object.keys(next).length > 0
+          ? JSON.stringify(next, null, 2)
+          : undefined,
     });
   };
 
@@ -3897,7 +3947,9 @@ function ImageVariablesInput({ data, updateData, errors }: InputProps) {
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <div>
-          <div className="font-medium text-foreground text-sm">Image Inputs</div>
+          <div className="font-medium text-foreground text-sm">
+            Image Inputs
+          </div>
           <div className="text-muted-foreground text-xs">
             Link source placeholders or enter values for the template layers.
           </div>
@@ -3908,8 +3960,14 @@ function ImageVariablesInput({ data, updateData, errors }: InputProps) {
             variant="ghost"
             size="sm"
             className="h-7 text-xs flex items-center space-x-1 px-2 text-muted-foreground hover:text-foreground"
-            onClick={() => setViewMode(viewMode === "fields" ? "json" : "fields")}
-            title={viewMode === "fields" ? "Switch to JSON Editor" : "Switch to Form Fields"}
+            onClick={() =>
+              setViewMode(viewMode === "fields" ? "json" : "fields")
+            }
+            title={
+              viewMode === "fields"
+                ? "Switch to JSON Editor"
+                : "Switch to Form Fields"
+            }
           >
             {viewMode === "fields" ? (
               <>
@@ -3945,7 +4003,12 @@ function ImageVariablesInput({ data, updateData, errors }: InputProps) {
               </div>
               {!readOnly && (
                 <div className="pt-1 flex items-center justify-center">
-                  <Button variant="outline" size="sm" className="h-7 text-xs gap-1.5" asChild>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-7 text-xs gap-1.5"
+                    asChild
+                  >
                     <Link
                       href={{
                         pathname: "/apps/[appId]/images/[imageId]",
@@ -3975,7 +4038,9 @@ function ImageVariablesInput({ data, updateData, errors }: InputProps) {
                         size="icon"
                         className="h-5 w-5 text-muted-foreground hover:text-destructive"
                         onClick={() => deleteField(row)}
-                        title={row.isCustom ? "Delete dynamic value" : "Clear value"}
+                        title={
+                          row.isCustom ? "Delete dynamic value" : "Clear value"
+                        }
                       >
                         <TrashIcon className="h-3 w-3" />
                       </Button>
@@ -4003,10 +4068,12 @@ function ImageVariablesInput({ data, updateData, errors }: InputProps) {
             </div>
           )}
 
-          {!readOnly && (
-            isAddingCustom ? (
+          {!readOnly &&
+            (isAddingCustom ? (
               <div className="p-3 border border-border rounded-lg bg-card space-y-2">
-                <div className="text-xs font-medium text-foreground">Add Custom Dynamic Value</div>
+                <div className="text-xs font-medium text-foreground">
+                  Add Custom Dynamic Value
+                </div>
                 <div className="flex gap-2">
                   <Input
                     value={customKeyName}
@@ -4055,8 +4122,7 @@ function ImageVariablesInput({ data, updateData, errors }: InputProps) {
                 <PlusIcon className="h-3.5 w-3.5" />
                 <span>Add Dynamic Value</span>
               </Button>
-            )
-          )}
+            ))}
         </div>
       )}
     </div>

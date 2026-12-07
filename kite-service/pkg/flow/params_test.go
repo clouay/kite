@@ -34,6 +34,26 @@ func TestParametersInTemplates(t *testing.T) {
 	assert.Equal(t, "Hello and !", res)
 }
 
+func TestBooleanParameters(t *testing.T) {
+	data := FlowData{
+		Nodes: []FlowNode{{ID: "entry", Type: FlowNodeTypeEntryCommand}},
+		Parameters: []FlowParameter{
+			{Key: "dm", Type: FlowParameterTypeBoolean, Value: "true"},
+			{Key: "ping", Type: FlowParameterTypeBoolean},
+		},
+	}
+	node, err := CompileCommand(data)
+	require.NoError(t, err)
+
+	evalCtx := eval.NewContext(eval.Env{"params": node.Parameters})
+	res, err := eval.EvalTemplate(context.Background(), "{{params.dm && !params.ping}}", evalCtx)
+	require.NoError(t, err)
+	assert.Equal(t, true, res.Value)
+	text, err := eval.EvalTemplateToString(context.Background(), "DM: {{params.dm}}", evalCtx)
+	require.NoError(t, err)
+	assert.Equal(t, "DM: true", text)
+}
+
 func TestUsedParameters(t *testing.T) {
 	data := FlowData{
 		Nodes: []FlowNode{{ID: "a", Data: FlowNodeData{ChannelTarget: "{{params.log}} {{params.new}}"}}},
@@ -66,7 +86,15 @@ func TestParameterCheckValue(t *testing.T) {
 	assert.NoError(t, channel.CheckValue(""))
 	assert.NoError(t, channel.CheckValue("123456789012345678"))
 	assert.EqualError(t, channel.CheckValue("general"), "log must be the ID of a channel")
+	category := FlowParameter{Key: "tickets", Type: FlowParameterTypeCategory}
+	assert.NoError(t, category.CheckValue("123456789012345678"))
+	assert.EqualError(t, category.CheckValue("tickets"), "tickets must be the ID of a category")
 	assert.NoError(t, FlowParameter{Key: "x", Type: FlowParameterTypeText}.CheckValue("anything"))
-	// Saving a flow checks the values too.
+	dm := FlowParameter{Key: "dm", Type: FlowParameterTypeBoolean}
+	assert.NoError(t, dm.CheckValue("true"))
+	assert.NoError(t, dm.CheckValue("false"))
+	assert.EqualError(t, dm.CheckValue("yes"), "dm must be true or false")
+	// Saving a flow checks the values too, and accepts the category type.
+	assert.NoError(t, FlowData{Parameters: []FlowParameter{{Key: "tickets", Type: FlowParameterTypeCategory, Value: "123456789012345678"}}}.Validate())
 	assert.Error(t, FlowData{Parameters: []FlowParameter{{Key: "log", Type: FlowParameterTypeChannel, Value: "general"}}}.Validate())
 }

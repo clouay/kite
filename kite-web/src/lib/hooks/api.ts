@@ -13,12 +13,15 @@ import {
   useAppStateGuildsQuery,
   useAppSubscriptionsQuery,
   useBillingPlansQuery,
+  useBillingSaleQuery,
+  useBillingCreditAddonQuery,
   useCommandQuery,
   useCommandsQuery,
   useEventListenerQuery,
   useEventListenersQuery,
   useBundleInstallsQuery,
   useOpenBundleReportsQuery,
+  useUserBadgeGrantsQuery,
   useUserBansQuery,
   usePendingBundleReviewsQuery,
   useAutoRejectedBundleReviewsQuery,
@@ -52,6 +55,7 @@ import {
   AppEntityListResponse,
   AppGetResponse,
   AppListResponse,
+  BillingPlan,
   BillingPlanListResponse,
   CommandGetResponse,
   CommandListResponse,
@@ -124,6 +128,12 @@ export function useApp(callback?: (res: APIResponse<AppGetResponse>) => void) {
   return useResponseData(query, callback);
 }
 
+// useSharedBot is whether the app runs on the Kite bot, which only runs the
+// official templates it adds, instead of a custom bot.
+export function useSharedBot() {
+  return useApp()?.bot_type === "shared";
+}
+
 export function useAppEntities(
   callback?: (res: APIResponse<AppEntityListResponse>) => void
 ) {
@@ -177,6 +187,10 @@ export function useOpenBundleReports() {
 
 export function useUserBans() {
   return useResponseData(useUserBansQuery());
+}
+
+export function useUserBadgeGrants() {
+  return useResponseData(useUserBadgeGrantsQuery());
 }
 
 export function useUserBundles(
@@ -428,6 +442,16 @@ export function useBillingPlans(
   return useResponseData(query, callback);
 }
 
+// useBillingSale is the sale that runs now, if there is one.
+export function useBillingSale() {
+  return useResponseData(useBillingSaleQuery())?.sale ?? undefined;
+}
+
+// useBillingCreditAddon is the extra credits sold on top of plans.
+export function useBillingCreditAddon() {
+  return useResponseData(useBillingCreditAddonQuery());
+}
+
 export function useFlowAIUsage(
   callback?: (res: APIResponse<FlowAIUsageGetResponse>) => void
 ) {
@@ -451,14 +475,41 @@ export function useAppPlan() {
   const plans = useBillingPlans();
   if (!subscriptions || !plans) return undefined;
 
-  const activeProductIds = subscriptions
+  const activePlanIds = subscriptions
     .filter((s) => s!.active)
-    .map((s) => s!.lemonsqueezy_product_id);
+    .map((s) => s!.plan_id);
 
   return (
-    plans.find((p) => activeProductIds.includes(p!.lemonsqueezy_product_id)) ??
+    plans.find((p) => activePlanIds.includes(p!.id)) ??
     plans.find((p) => p!.default)
   );
+}
+
+// useFeaturePlan returns the cheapest plan that includes a feature, to name it
+// where the feature is locked.
+export function useFeaturePlan(feature: keyof FeaturesGetResponse | undefined) {
+  const plans = useBillingPlans();
+  if (!feature) return undefined;
+  const key = `feature_${feature}` as keyof BillingPlan;
+
+  return plans
+    ?.filter((p): p is BillingPlan => !!p && !p.hidden && !!p[key])
+    .sort((a, b) => a.price - b.price)[0];
+}
+
+// useMoreCreditsPlan returns the cheapest plan with more credits than the
+// app's, to name it where credits run low.
+export function useMoreCreditsPlan() {
+  const plans = useBillingPlans();
+  const credits = useAppFeature((f) => f.usage_credits_per_month);
+  if (credits === undefined) return undefined;
+
+  return plans
+    ?.filter(
+      (p): p is BillingPlan =>
+        !!p && !p.hidden && p.feature_usage_credits_per_month > credits
+    )
+    .sort((a, b) => a.price - b.price)[0];
 }
 
 export function useAppFeature<T>(

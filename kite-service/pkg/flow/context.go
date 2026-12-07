@@ -23,10 +23,16 @@ type FlowContext struct {
 	EvalCtx eval.Context
 	Cancel  context.CancelFunc
 
+	// Test is only set for test runs, see TestRun.
+	Test *TestRun
+
 	// Set by an End Flow block, no blocks run after it. Execute stops before
 	// counting operations then, so loops have to check it too.
 	ended bool
 }
+
+// Timeout is how long a flow execution can run.
+const Timeout = 30 * time.Second
 
 func NewContext(
 	ctx context.Context,

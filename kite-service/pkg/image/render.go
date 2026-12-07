@@ -7,6 +7,7 @@ import (
 	"html"
 	"math"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -508,61 +509,76 @@ func interpolateString(s string, vars map[string]any) string {
 		return s
 	}
 
-	res := s
-	// 1. Double curly braces {{expr}}
-	for {
-		start := strings.Index(res, "{{")
-		if start == -1 {
+	// One pass over the text for both {{expr}} and {expr}. Values put in are
+	// never scanned again, so a value that contains a placeholder itself, like
+	// a nickname of "{{username}}", can't loop forever or pull in other values.
+	var sb strings.Builder
+	sb.Grow(len(s))
+	i := 0
+	for i < len(s) {
+		open := strings.IndexByte(s[i:], '{')
+		if open == -1 {
+			sb.WriteString(s[i:])
 			break
 		}
-		end := strings.Index(res[start+2:], "}}")
-		if end == -1 {
-			break
-		}
-		end = start + 2 + end + 2
-		expr := strings.TrimSpace(res[start+2 : end-2])
-		val := resolveVar(expr, vars)
-		valStr := fmt.Sprint(val)
-		if val == nil || valStr == "<nil>" {
-			valStr = ""
-		}
-		res = res[:start] + valStr + res[end:]
-	}
+		open += i
+		sb.WriteString(s[i:open])
 
-	// 2. Single curly braces {expr}
-	idx := 0
-	for {
-		if idx >= len(res) {
-			break
-		}
-		start := strings.Index(res[idx:], "{")
-		if start == -1 {
-			break
-		}
-		start = idx + start
-		if start+1 < len(res) && res[start+1] == '{' {
-			idx = start + 2
+		if strings.HasPrefix(s[open:], "{{") {
+			closeIdx := strings.Index(s[open+2:], "}}")
+			if closeIdx == -1 {
+				sb.WriteString(s[open:])
+				break
+			}
+			closeIdx += open + 2
+			sb.WriteString(formatVar(resolveVar(strings.TrimSpace(s[open+2:closeIdx]), vars)))
+			i = closeIdx + 2
 			continue
 		}
-		end := strings.Index(res[start+1:], "}")
-		if end == -1 {
+
+		closeIdx := strings.IndexByte(s[open+1:], '}')
+		if closeIdx == -1 {
+			sb.WriteString(s[open:])
 			break
 		}
-		end = start + 1 + end + 1
-		expr := strings.TrimSpace(res[start+1 : end-1])
+		closeIdx += open + 1
+		expr := strings.TrimSpace(s[open+1 : closeIdx])
 		if isValidVarExpr(expr) {
-			val := resolveVar(expr, vars)
-			valStr := fmt.Sprint(val)
-			if val == nil || valStr == "<nil>" {
-				valStr = ""
-			}
-			res = res[:start] + valStr + res[end:]
-			idx = start + len(valStr)
+			sb.WriteString(formatVar(resolveVar(expr, vars)))
 		} else {
-			idx = end
+			sb.WriteString(s[open : closeIdx+1])
 		}
+		i = closeIdx + 1
 	}
-	return res
+	return sb.String()
+}
+
+// orderedKeys returns the keys of vars shortest first, then alphabetically.
+// Lookups that scan vars use it so they pick the same key on every render
+// instead of following Go's random map order.
+func orderedKeys(vars map[string]any) []string {
+	keys := make([]string, 0, len(vars))
+	for k := range vars {
+		keys = append(keys, k)
+	}
+	sort.Slice(keys, func(i, j int) bool {
+		if len(keys[i]) != len(keys[j]) {
+			return len(keys[i]) < len(keys[j])
+		}
+		return keys[i] < keys[j]
+	})
+	return keys
+}
+
+func formatVar(val any) string {
+	if val == nil {
+		return ""
+	}
+	str := fmt.Sprint(val)
+	if str == "<nil>" {
+		return ""
+	}
+	return str
 }
 
 // resolveLayerValue searches vars for any key targeting this layer and field.
@@ -660,7 +676,8 @@ func resolveLayerValue(layer Layer, fieldName string, defaultValue string, vars 
 		for _, alias := range aliases {
 			targetSuffix := "." + cand + "." + alias
 			targetUnderSuffix := "." + cand + "_" + alias
-			for k, v := range vars {
+			for _, k := range orderedKeys(vars) {
+				v := vars[k]
 				if v == nil || fmt.Sprint(v) == "" {
 					continue
 				}
@@ -674,7 +691,8 @@ func resolveLayerValue(layer Layer, fieldName string, defaultValue string, vars 
 		if !isExplicitImageURL {
 			// Suffix match on candidate alone (e.g. ".username")
 			candSuffix := "." + cand
-			for k, v := range vars {
+			for _, k := range orderedKeys(vars) {
+				v := vars[k]
 				if v == nil || fmt.Sprint(v) == "" {
 					continue
 				}
@@ -753,7 +771,8 @@ func resolveVar(path string, vars map[string]any) any {
 	}
 
 	// 2. Case-insensitive lookup (non-sample)
-	for k, v := range vars {
+	for _, k := range orderedKeys(vars) {
+		v := vars[k]
 		kClean := strings.Trim(k, "{} ")
 		if strings.EqualFold(kClean, clean) && v != nil && fmt.Sprint(v) != "" && !isSampleVal(v) {
 			return v
@@ -768,7 +787,8 @@ func resolveVar(path string, vars map[string]any) any {
 
 	// 3. Dot path or prefix matching
 	cleanSuffix := "." + clean
-	for k, v := range vars {
+	for _, k := range orderedKeys(vars) {
+		v := vars[k]
 		kClean := strings.Trim(k, "{} ")
 		if strings.HasSuffix(kClean, cleanSuffix) && v != nil && fmt.Sprint(v) != "" && !isSampleVal(v) {
 			return v

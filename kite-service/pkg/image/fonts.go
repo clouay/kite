@@ -28,7 +28,7 @@ var (
 	parsedFontsLock sync.RWMutex
 	parsedFonts     = make(map[string]*truetype.Font)
 
-	fallbackFontsLock sync.RWMutex
+	fallbackFontsLock    sync.RWMutex
 	fallbackFontsRegular []*truetype.Font
 	fallbackFontsBold    []*truetype.Font
 )
@@ -149,8 +149,8 @@ func loadGlobalFallbackFonts() {
 		{name: "NotoSansTelugu", allowBold: false},
 		{name: "NotoSansTamil", allowBold: false},
 		{
-			name: "NotoSansGeorgian",
-			allowBold: false,
+			name:       "NotoSansGeorgian",
+			allowBold:  false,
 			extraPaths: []string{`C:\Windows\Fonts\sylfaen.ttf`},
 		},
 
@@ -164,20 +164,20 @@ func loadGlobalFallbackFonts() {
 		{name: "NotoSansSymbols2", allowBold: false},
 		{name: "NotoSansMath", allowBold: false},
 		{
-			name: "SegoeUISymbol",
-			allowBold: false,
+			name:       "SegoeUISymbol",
+			allowBold:  false,
 			extraPaths: []string{`C:\Windows\Fonts\seguisym.ttf`},
 		},
 		{
-			name: "SegoeUIHistoric",
-			allowBold: false,
+			name:       "SegoeUIHistoric",
+			allowBold:  false,
 			extraPaths: []string{`C:\Windows\Fonts\seguihis.ttf`},
 		},
 
 		// Emoji Coverage (💉, 🔥, ✨, 🎀, 💖, 🍓, 🌸, 🎂, etc.)
 		{
-			name: "SegoeUIEmoji",
-			allowBold: false,
+			name:       "SegoeUIEmoji",
+			allowBold:  false,
 			extraPaths: []string{`C:\Windows\Fonts\seguiemj.ttf`},
 		},
 		{name: "NotoEmoji", allowBold: false},
@@ -187,7 +187,7 @@ func loadGlobalFallbackFonts() {
 
 		// System Fallbacks
 		{
-			name: "ArialUnicode",
+			name:      "ArialUnicode",
 			allowBold: false,
 			extraPaths: []string{
 				`C:\Windows\Fonts\arialuni.ttf`,

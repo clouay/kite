@@ -71,14 +71,14 @@ type Layer struct {
 	Rotation  float64   `json:"rotation,omitempty"`
 	Opacity   float64   `json:"opacity"`
 
-	FillType     string    `json:"fill_type,omitempty"`
-	Color        string    `json:"color,omitempty"`
-	Gradient     *Gradient `json:"gradient,omitempty"`
-	ImageURL     string    `json:"image_url,omitempty"`
-	ObjectFit    string    `json:"object_fit,omitempty"`
-	Blur         float64   `json:"blur,omitempty"`
-	BackdropBlur float64   `json:"backdrop_blur,omitempty"`
-	OverlayColor string    `json:"overlay_color,omitempty"`
+	FillType         string    `json:"fill_type,omitempty"`
+	Color            string    `json:"color,omitempty"`
+	Gradient         *Gradient `json:"gradient,omitempty"`
+	ImageURL         string    `json:"image_url,omitempty"`
+	ObjectFit        string    `json:"object_fit,omitempty"`
+	Blur             float64   `json:"blur,omitempty"`
+	BackdropBlur     float64   `json:"backdrop_blur,omitempty"`
+	OverlayColor     string    `json:"overlay_color,omitempty"`
 	StatusValue      string    `json:"status_value,omitempty"`
 	AvatarDecoration string    `json:"avatar_decoration,omitempty"`
 

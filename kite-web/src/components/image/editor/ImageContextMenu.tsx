@@ -54,18 +54,17 @@ export default function ImageContextMenu({ children, onFitView }: Props) {
   const addLayer = useImageEditorStore((s) => s.addLayer);
 
   const activeLayerId = targetLayerId || selectedLayerId;
-  const activeLayer = template.data.layers.find((l: Layer) => l.id === activeLayerId);
-
-  const handleOpenChange = useCallback(
-    (isOpen: boolean) => {
-      if (!isOpen) {
-        setOpen(false);
-        return;
-      }
-      setOpen(true);
-    },
-    []
+  const activeLayer = template.data.layers.find(
+    (l: Layer) => l.id === activeLayerId
   );
+
+  const handleOpenChange = useCallback((isOpen: boolean) => {
+    if (!isOpen) {
+      setOpen(false);
+      return;
+    }
+    setOpen(true);
+  }, []);
 
   const handleContextMenu = useCallback(
     (e: React.MouseEvent) => {
@@ -124,7 +123,7 @@ export default function ImageContextMenu({ children, onFitView }: Props) {
           y: artboardCenterY,
           width: 120,
           height: 120,
-          image_url: "https://cdn.discordapp.com/app-icons/1500112380464726106/dc6d484228e2e40291d539e809e392fe?size=1024",
+          image_url: "https://cdn.discordapp.com/embed/avatars/0.png",
           border_radius: 12,
         },
         shape: {

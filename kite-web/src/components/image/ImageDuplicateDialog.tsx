@@ -120,10 +120,7 @@ export default function ImageDuplicateDialog({
               >
                 Cancel
               </Button>
-              <LoadingButton
-                type="submit"
-                loading={createMutation.isPending}
-              >
+              <LoadingButton type="submit" loading={createMutation.isPending}>
                 Duplicate
               </LoadingButton>
             </DialogFooter>

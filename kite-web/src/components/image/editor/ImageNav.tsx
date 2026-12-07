@@ -55,6 +55,8 @@ export default function ImageNav({
 
   const handleRenderPreview = async () => {
     setPreviewOpen(true);
+    // A failed re-render shouldn't keep showing the last image.
+    setPreviewDataUrl(null);
     try {
       const res = await renderPreviewMutation.mutateAsync({
         width: template.width,
@@ -82,10 +84,10 @@ export default function ImageNav({
     const a = document.createElement("a");
     a.href = previewDataUrl;
     const ext =
-      template.format === "jpeg" || template.format === "jpg"
-        ? "jpg"
-        : "png";
-    a.download = `${(template.name || "template").toLowerCase().replace(/\s+/g, "-")}.${ext}`;
+      template.format === "jpeg" || template.format === "jpg" ? "jpg" : "png";
+    a.download = `${(template.name || "template")
+      .toLowerCase()
+      .replace(/\s+/g, "-")}.${ext}`;
     a.click();
   };
 
@@ -143,7 +145,8 @@ export default function ImageNav({
           <DialogHeader>
             <DialogTitle>Preview</DialogTitle>
             <DialogDescription>
-              Rendered image ({template.width} × {template.height}px) using sample data.
+              Rendered image ({template.width} × {template.height}px) using
+              sample data.
             </DialogDescription>
           </DialogHeader>
 

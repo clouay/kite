@@ -39,10 +39,8 @@ import (
 	userban "github.com/kitecloud/kite/kite-service/internal/api/handler/user_ban"
 	"github.com/kitecloud/kite/kite-service/internal/api/handler/variable"
 	"github.com/kitecloud/kite/kite-service/internal/api/session"
-	"github.com/kitecloud/kite/kite-service/internal/api/wire"
 	corebilling "github.com/kitecloud/kite/kite-service/internal/core/billing"
 	"github.com/kitecloud/kite/kite-service/internal/core/command"
-	pkgimage "github.com/kitecloud/kite/kite-service/pkg/image"
 	"github.com/kitecloud/kite/kite-service/internal/core/flowai"
 	"github.com/kitecloud/kite/kite-service/internal/core/notify"
 	"github.com/kitecloud/kite/kite-service/internal/core/plan"
@@ -194,15 +192,6 @@ func (s *APIServer) RegisterRoutes(
 
 	s.mux.Handle("GET "+oauth.MetadataPath, handler.APIHandler(oauthHandler.HandleMetadata))
 	s.mux.Handle("POST "+oauth.TokenPath, handler.APIHandler(oauthHandler.HandleOAuthToken))
-	v1Group.Post("/images/extract-colors", handler.TypedWithBody(func(c *handler.Context, req wire.ImageExtractColorsRequest) (*wire.ImageExtractColorsResponse, error) {
-		dom, avg, inv, domInv := pkgimage.ExtractImageColors(req.URL)
-		return &wire.ImageExtractColorsResponse{
-			Dominant:        dom,
-			Average:         avg,
-			Inverse:         inv,
-			DominantInverse: domInv,
-		}, nil
-	}))
 	oauthGroup := v1Group.Group("/oauth")
 	// Getting the request fetches the client's metadata document.
 	oauthGroup.Get("/authorize",
@@ -500,7 +489,7 @@ func (s *APIServer) RegisterRoutes(
 	imagesGroup := appGroup.Group("/images").AllowAPIToken()
 	imagesGroup.Get("/", handler.Typed(imageHandler.HandleImageTemplateList))
 	imagesGroup.Post("/", handler.TypedWithBody(imageHandler.HandleImageTemplateCreate))
-	imagesGroup.Post("/extract-colors", handler.TypedWithBody(imageHandler.HandleImageExtractColors))
+	imagesGroup.Post("/extract-colors", handler.TypedWithBody(imageHandler.HandleImageExtractColors), handler.RateLimitByUser(30, time.Minute))
 	imagesGroup.Post("/render-preview", handler.TypedWithBody(imageHandler.HandleImageTemplateRenderPreview), handler.RateLimitByUser(30, time.Minute))
 
 	imageGroup := imagesGroup.Group("/{imageID}")
@@ -560,6 +549,7 @@ func (s *APIServer) RegisterRoutes(
 		s.config.UserLimits.MaxBundlesPerUser,
 		notifier,
 		appStateManager,
+		imageStore,
 	)
 
 	// Tokens can add templates and update them, but not remove them or change

@@ -35,7 +35,9 @@ export interface ImageEditorState {
 
   beginAction: () => void;
   endAction: () => void;
-  addLayer: (layer: Partial<Layer> & { type: Layer["type"]; name: string }) => void;
+  addLayer: (
+    layer: Partial<Layer> & { type: Layer["type"]; name: string }
+  ) => void;
   updateLayer: (id: string, updates: Partial<Layer>) => void;
   updateLayerTransient: (id: string, updates: Partial<Layer>) => void;
   renameLayerId: (oldId: string, newId: string) => void;
@@ -54,7 +56,7 @@ export interface ImageEditorState {
 }
 
 export const DEFAULT_PLACEHOLDER_PHOTO =
-  "https://cdn.discordapp.com/app-icons/1500112380464726106/dc6d484228e2e40291d539e809e392fe?size=1024";
+  "https://cdn.discordapp.com/embed/avatars/0.png";
 
 export interface PlaceholderMeta {
   key: string;
@@ -95,13 +97,16 @@ export function extractPlaceholdersFromLayers(
         }
 
         const isDecoration =
-          propName === "avatar_decoration" || /(decoration|frame|decor)/i.test(key);
+          propName === "avatar_decoration" ||
+          /(decoration|frame|decor)/i.test(key);
 
         const isImage =
           !isDecoration &&
           (propName === "image_url" ||
             layer.type === "image" ||
-            /(avatar|image|icon|photo|pfp|pic|banner|logo|thumbnail|img)/i.test(key));
+            /(avatar|image|icon|photo|pfp|pic|banner|logo|thumbnail|img)/i.test(
+              key
+            ));
 
         const isStatus =
           propName === "status_value" || /(status|presence)/i.test(key);
@@ -135,7 +140,14 @@ export function extractPlaceholdersFromLayers(
 
         const existing = map.get(key);
         if (!existing) {
-          map.set(key, { key, isImage, isNumeric, isMax, isStatus, fallbackValue });
+          map.set(key, {
+            key,
+            isImage,
+            isNumeric,
+            isMax,
+            isStatus,
+            fallbackValue,
+          });
         } else {
           if (isImage) {
             existing.isImage = true;
@@ -387,7 +399,9 @@ export const useImageEditorStore = create<ImageEditorState>((set, get) => ({
     const current = get().template;
     const id =
       layer.id ||
-      `layer-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+      `layer-${Date.now().toString(36)}-${Math.random()
+        .toString(36)
+        .slice(2, 6)}`;
     const newLayer: Layer = {
       ...layer,
       id,
@@ -426,7 +440,8 @@ export const useImageEditorStore = create<ImageEditorState>((set, get) => ({
       const data = {
         ...current.data,
         layers,
-        ...(targetLayer?.type === "background" && updates.border_radius !== undefined
+        ...(targetLayer?.type === "background" &&
+        updates.border_radius !== undefined
           ? { border_radius: updates.border_radius }
           : {}),
       };
@@ -454,7 +469,8 @@ export const useImageEditorStore = create<ImageEditorState>((set, get) => ({
     const data = {
       ...current.data,
       layers,
-      ...(targetLayer?.type === "background" && updates.border_radius !== undefined
+      ...(targetLayer?.type === "background" &&
+      updates.border_radius !== undefined
         ? { border_radius: updates.border_radius }
         : {}),
     };
@@ -485,7 +501,8 @@ export const useImageEditorStore = create<ImageEditorState>((set, get) => ({
     const data = {
       ...current.data,
       layers,
-      ...(targetLayer?.type === "background" && updates.border_radius !== undefined
+      ...(targetLayer?.type === "background" &&
+      updates.border_radius !== undefined
         ? { border_radius: updates.border_radius }
         : {}),
     };
@@ -509,7 +526,8 @@ export const useImageEditorStore = create<ImageEditorState>((set, get) => ({
       if (l.id !== oldId) return l;
       const updated = { ...l, id: newId };
       if (updated.content === `{{${oldId}}}`) updated.content = `{{${newId}}}`;
-      if (updated.image_url === `{{${oldId}}}`) updated.image_url = `{{${newId}}}`;
+      if (updated.image_url === `{{${oldId}}}`)
+        updated.image_url = `{{${newId}}}`;
       if (updated.value === `{{${oldId}}}`) updated.value = `{{${newId}}}`;
       if (updated.label === `{{${oldId}}}`) updated.label = `{{${newId}}}`;
       return updated;
@@ -528,7 +546,8 @@ export const useImageEditorStore = create<ImageEditorState>((set, get) => ({
         past: [...state.history.past.slice(-50), current],
         future: [],
       },
-      selectedLayerId: state.selectedLayerId === oldId ? newId : state.selectedLayerId,
+      selectedLayerId:
+        state.selectedLayerId === oldId ? newId : state.selectedLayerId,
       template: {
         ...current,
         sample_data,
@@ -546,7 +565,9 @@ export const useImageEditorStore = create<ImageEditorState>((set, get) => ({
     const current = get().template;
     const target = current.data.layers.find((l: Layer) => l.id === id);
     if (!target) return;
-    const newId = `layer-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+    const newId = `layer-${Date.now().toString(36)}-${Math.random()
+      .toString(36)
+      .slice(2, 6)}`;
     const cloned: Layer = {
       ...JSON.parse(JSON.stringify(target)),
       id: newId,

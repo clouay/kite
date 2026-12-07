@@ -1,4 +1,10 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   Background,
   BackgroundVariant,
@@ -13,9 +19,17 @@ import {
   useReactFlow,
 } from "@xyflow/react";
 import "@xyflow/react/dist/base.css";
-import { Undo2Icon, Redo2Icon, Maximize2Icon, RotateCwIcon } from "lucide-react";
+import {
+  Undo2Icon,
+  Redo2Icon,
+  Maximize2Icon,
+  RotateCwIcon,
+} from "lucide-react";
 import { useHookedTheme } from "@/lib/hooks/theme";
-import { useImageEditorStore, DEFAULT_PLACEHOLDER_PHOTO } from "@/lib/image/state";
+import {
+  useImageEditorStore,
+  DEFAULT_PLACEHOLDER_PHOTO,
+} from "@/lib/image/state";
 import { Layer } from "@/lib/types/image.gen";
 import { ImageTemplate } from "@/lib/types/wire.gen";
 import {
@@ -63,7 +77,10 @@ function getCanvasClipPath(
 
   const rot = layer.rotation || 0;
   // If layer is completely outside the canvas bounds
-  if (!rot && (x + w <= 0 || x >= canvasWidth || y + h <= 0 || y >= canvasHeight)) {
+  if (
+    !rot &&
+    (x + w <= 0 || x >= canvasWidth || y + h <= 0 || y >= canvasHeight)
+  ) {
     return "inset(100%)";
   }
 
@@ -73,7 +90,14 @@ function getCanvasClipPath(
   const leftInset = -x;
 
   // If unrotated and completely inside with 0 radius, no clipping needed
-  if (!rot && canvasRadius <= 0 && topInset <= 0 && rightInset <= 0 && bottomInset <= 0 && leftInset <= 0) {
+  if (
+    !rot &&
+    canvasRadius <= 0 &&
+    topInset <= 0 &&
+    rightInset <= 0 &&
+    bottomInset <= 0 &&
+    leftInset <= 0
+  ) {
     return undefined;
   }
 
@@ -82,19 +106,33 @@ function getCanvasClipPath(
     const cx = x + w / 2;
     const cy = y + h / 2;
     const r = Math.hypot(w, h) / 2;
-    if (cx - r >= 0 && cx + r <= canvasWidth && cy - r >= 0 && cy + r <= canvasHeight) {
+    if (
+      cx - r >= 0 &&
+      cx + r <= canvasWidth &&
+      cy - r >= 0 &&
+      cy + r <= canvasHeight
+    ) {
       return undefined;
     }
   }
 
-  const roundPart = canvasRadius > 0 ? ` round ${Math.round(canvasRadius)}px` : "";
-  return `inset(${Math.round(topInset)}px ${Math.round(rightInset)}px ${Math.round(bottomInset)}px ${Math.round(leftInset)}px${roundPart})`;
+  const roundPart =
+    canvasRadius > 0 ? ` round ${Math.round(canvasRadius)}px` : "";
+  return `inset(${Math.round(topInset)}px ${Math.round(
+    rightInset
+  )}px ${Math.round(bottomInset)}px ${Math.round(leftInset)}px${roundPart})`;
 }
 
 function ArtboardNode({
   data,
 }: {
-  data: { width: number; height: number; borderRadius?: number; selected?: boolean; snapGuides?: SnapGuide[] };
+  data: {
+    width: number;
+    height: number;
+    borderRadius?: number;
+    selected?: boolean;
+    snapGuides?: SnapGuide[];
+  };
 }) {
   const guides = data.snapGuides || [];
   const r = data.borderRadius || 0;
@@ -159,16 +197,20 @@ function LayerNode({ id, data, selected }: NodeProps) {
   const beginAction = useImageEditorStore((s) => s.beginAction);
   const endAction = useImageEditorStore((s) => s.endAction);
   const updateLayer = useImageEditorStore((s) => s.updateLayer);
-  const updateLayerTransient = useImageEditorStore((s) => s.updateLayerTransient);
+  const updateLayerTransient = useImageEditorStore(
+    (s) => s.updateLayerTransient
+  );
   const layers = useImageEditorStore((s) => s.template.data?.layers);
-  const layer = (layers?.find((l: Layer) => l.id === id) || initialLayer) as Layer;
+  const layer = (layers?.find((l: Layer) => l.id === id) ||
+    initialLayer) as Layer;
   const canvasWidth = useImageEditorStore((s) => s.template.width) || 800;
   const canvasHeight = useImageEditorStore((s) => s.template.height) || 360;
   const canvasRadius = useImageEditorStore((s) => {
     const t = s.template;
     return (
       t.data?.border_radius ??
-      t.data?.layers?.find((l: Layer) => l.type === "background")?.border_radius ??
+      t.data?.layers?.find((l: Layer) => l.type === "background")
+        ?.border_radius ??
       0
     );
   });
@@ -189,7 +231,8 @@ function LayerNode({ id, data, selected }: NodeProps) {
   useEffect(() => {
     const onPhotoColors = () => setPhotoTick((t) => t + 1);
     window.addEventListener("photo-colors-ready", onPhotoColors);
-    return () => window.removeEventListener("photo-colors-ready", onPhotoColors);
+    return () =>
+      window.removeEventListener("photo-colors-ready", onPhotoColors);
   }, []);
 
   const resolveColor = useCallback(
@@ -327,8 +370,12 @@ function LayerNode({ id, data, selected }: NodeProps) {
       className={cn(
         "relative select-none",
         layer.locked ? "cursor-not-allowed pointer-events-none" : "cursor-move",
-        selected && "ring-2 ring-primary ring-offset-1 ring-offset-background/50 shadow-sm",
-        !selected && !layer.locked && showHoverOutlines && "hover:ring-1 hover:ring-primary/40"
+        selected &&
+          "ring-2 ring-primary ring-offset-1 ring-offset-background/50 shadow-sm",
+        !selected &&
+          !layer.locked &&
+          showHoverOutlines &&
+          "hover:ring-1 hover:ring-primary/40"
       )}
       style={{
         width: `${layer.width}px`,
@@ -371,583 +418,692 @@ function LayerNode({ id, data, selected }: NodeProps) {
         <div
           className="w-full h-full relative"
           style={{
-            transform: layer.rotation ? `rotate(${layer.rotation}deg)` : undefined,
+            transform: layer.rotation
+              ? `rotate(${layer.rotation}deg)`
+              : undefined,
             transformOrigin: "center center",
           }}
         >
-        {/* Polygon SVG Shapes: Star, Hexagon, Diamond */}
-        {layer.type === "shape" &&
-          (layer.shape_type === "star" ||
-            layer.shape_type === "hexagon" ||
-            layer.shape_type === "diamond") &&
-          (() => {
-            const fillId = `poly-grad-${id}`;
-            const hasGrad =
-              layer.fill_type === "solid"
-                ? false
-                : Boolean(
-                    layer.gradient &&
-                    layer.gradient.stops &&
-                    layer.gradient.stops.length > 0 &&
-                    (layer.fill_type === "gradient" ||
-                     layer.fill_type === "linear-gradient" ||
-                     !layer.fill_type)
-                  );
-            const fill = hasGrad
-              ? `url(#${fillId})`
-              : resolveColor(layer.color, "#2b2d31");
+          {/* Polygon SVG Shapes: Star, Hexagon, Diamond */}
+          {layer.type === "shape" &&
+            (layer.shape_type === "star" ||
+              layer.shape_type === "hexagon" ||
+              layer.shape_type === "diamond") &&
+            (() => {
+              const fillId = `poly-grad-${id}`;
+              const hasGrad =
+                layer.fill_type === "solid"
+                  ? false
+                  : Boolean(
+                      layer.gradient &&
+                        layer.gradient.stops &&
+                        layer.gradient.stops.length > 0 &&
+                        (layer.fill_type === "gradient" ||
+                          layer.fill_type === "linear-gradient" ||
+                          !layer.fill_type)
+                    );
+              const fill = hasGrad
+                ? `url(#${fillId})`
+                : resolveColor(layer.color, "#2b2d31");
 
-            const pointsMap: Record<string, string> = {
-              star: "50,3 63,36 98,36 70,57 81,91 50,70 19,91 30,57 2,36 37,36",
-              hexagon: "50,2 95,25 95,75 50,98 5,75 5,25",
-              diamond: "50,2 98,50 50,98 2,50",
-            };
+              const pointsMap: Record<string, string> = {
+                star: "50,3 63,36 98,36 70,57 81,91 50,70 19,91 30,57 2,36 37,36",
+                hexagon: "50,2 95,25 95,75 50,98 5,75 5,25",
+                diamond: "50,2 98,50 50,98 2,50",
+              };
 
-            return (
-              <div className="w-full h-full pointer-events-none relative flex items-center justify-center overflow-hidden">
-                <svg
-                  viewBox="0 0 100 100"
-                  className="w-full h-full"
-                  preserveAspectRatio={
-                    layer.freeform ? "none" : "xMidYMid meet"
-                  }
-                >
-                  {hasGrad && (
-                    <defs>
-                      <linearGradient
-                        id={fillId}
-                        gradientTransform={`rotate(${layer.gradient!.angle || 90} 0.5 0.5)`}
-                      >
-                        {layer.gradient!.stops.map((s, i) => (
-                          <stop
-                            key={i}
-                            offset={`${s.offset > 1 ? s.offset : s.offset * 100}%`}
-                            stopColor={resolveColor(
-                              s.color,
-                              i === 0 ? "#000000" : "#f26522"
-                            )}
-                          />
-                        ))}
-                      </linearGradient>
-                    </defs>
-                  )}
-                  <polygon
-                    points={pointsMap[layer.shape_type!] || pointsMap.star}
-                    fill={fill}
-                    stroke={
-                      layer.border_width
-                        ? resolveColor(layer.border_color, "transparent")
-                        : "none"
-                    }
-                    strokeWidth={
-                      layer.border_width
-                        ? layer.border_width * (100 / Math.max(1, layer.width))
-                        : 0
-                    }
-                    style={{
-                      filter: layer.shadow_color
-                        ? `drop-shadow(0 0 ${layer.shadow_blur || 10}px ${layer.shadow_color})`
-                        : undefined,
-                    }}
-                  />
-                </svg>
-              </div>
-            );
-          })()}
-
-        {/* Standard Rectangle / Circle / Background / Glassmorphism Card */}
-        {(layer.type === "background" ||
-          (layer.type === "shape" &&
-            layer.shape_type !== "star" &&
-            layer.shape_type !== "hexagon" &&
-            layer.shape_type !== "diamond")) &&
-          (() => {
-            const isCircle = layer.shape_type === "circle";
-            const effectiveRadius =
-              layer.type === "background" && canvasRadius > 0
-                ? Math.max(layer.border_radius || 0, canvasRadius)
-                : layer.border_radius || 0;
-            const borderRadius = isCircle
-              ? "9999px"
-              : `${effectiveRadius}px`;
-
-            const hasGrad =
-              layer.fill_type === "solid"
-                ? false
-                : Boolean(
-                    layer.gradient &&
-                    layer.gradient.stops &&
-                    layer.gradient.stops.length > 0 &&
-                    (layer.fill_type === "gradient" ||
-                     layer.fill_type === "linear-gradient" ||
-                     !layer.fill_type)
-                  );
-
-            const bgValue = hasGrad
-              ? `linear-gradient(${layer.gradient!.angle ?? 90}deg, ${layer.gradient!.stops
-                  .map((s, idx) => {
-                    const num =
-                      typeof s.offset === "number"
-                        ? s.offset
-                        : parseFloat(s.offset as any) || 0;
-                    const offsetPct =
-                      num > 0 && num <= 1
-                        ? `${Math.round(num * 100)}%`
-                        : `${num}%`;
-                    const fallbackColor = idx === 0 ? "#000000" : "#f26522";
-                    return `${resolveColor(s.color, fallbackColor)} ${offsetPct}`;
-                  })
-                  .join(", ")})`
-              : resolveColor(
-                  layer.color,
-                  layer.type === "background" ? "#1e1f22" : "#2b2d31"
-                );
-
-            const isGlass = Boolean(layer.backdrop_blur && layer.backdrop_blur > 0);
-            let finalBg = bgValue;
-            if (isGlass && finalBg && !hasGrad) {
-              // If opaque hex like #ffffff or #2b2d31, convert to translucent glass so the blur behind it shows!
-              if (/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(finalBg.trim())) {
-                const hex = finalBg.trim().replace("#", "");
-                const r = parseInt(hex.length === 3 ? hex[0] + hex[0] : hex.slice(0, 2), 16);
-                const g = parseInt(hex.length === 3 ? hex[1] + hex[1] : hex.slice(2, 4), 16);
-                const b = parseInt(hex.length === 3 ? hex[2] + hex[2] : hex.slice(4, 6), 16);
-                finalBg = `rgba(${r}, ${g}, ${b}, 0.25)`;
-              }
-            }
-
-            return (
-              <div
-                className="w-full h-full pointer-events-none"
-                style={{
-                  background: finalBg,
-                  borderRadius,
-                  borderWidth: `${layer.border_width || (isGlass ? 1 : 0)}px`,
-                  borderColor: resolveColor(layer.border_color, isGlass ? "rgba(255, 255, 255, 0.2)" : "transparent"),
-                  borderStyle: layer.border_width || isGlass ? "solid" : "none",
-                  boxShadow: layer.shadow_color
-                    ? `0 0 ${layer.shadow_blur || 10}px ${layer.shadow_color}`
-                    : isGlass
-                    ? "0 8px 32px 0 rgba(0, 0, 0, 0.3)"
-                    : undefined,
-                  backdropFilter: layer.backdrop_blur
-                    ? `blur(${layer.backdrop_blur}px)`
-                    : undefined,
-                  WebkitBackdropFilter: layer.backdrop_blur
-                    ? `blur(${layer.backdrop_blur}px)`
-                    : undefined,
-                  filter: layer.blur ? `blur(${layer.blur}px)` : undefined,
-                }}
-              />
-            );
-          })()}
-
-        {/* Text Layer (with Inline Double-Click Editing & AutoFit) */}
-        {layer.type === "text" &&
-          (() => {
-            const rawAlign = String(layer.text_align || "left").toLowerCase();
-            let hAlign: "left" | "center" | "right" = "left";
-            let vAlign: "top" | "middle" | "bottom" =
-              (layer.vertical_align as any) || "middle";
-
-            if (rawAlign.includes("top")) vAlign = "top";
-            else if (rawAlign.includes("bottom")) vAlign = "bottom";
-
-            if (rawAlign.includes("right")) hAlign = "right";
-            else if (rawAlign.includes("center") || rawAlign === "middle")
-              hAlign = "center";
-            else hAlign = "left";
-
-            if (isEditingText) {
               return (
-                <textarea
-                  autoFocus
-                  value={draftText}
-                  onChange={(e) => {
-                    setDraftText(e.target.value);
-                    updateLayer(id, { content: e.target.value });
-                  }}
-                  onBlur={() => setIsEditingText(false)}
-                  onKeyDown={(e) => {
-                    e.stopPropagation();
-                    if (e.key === "Escape" || (e.key === "Enter" && !e.shiftKey)) {
-                      e.preventDefault();
-                      setIsEditingText(false);
+                <div className="w-full h-full pointer-events-none relative flex items-center justify-center overflow-hidden">
+                  <svg
+                    viewBox="0 0 100 100"
+                    className="w-full h-full"
+                    preserveAspectRatio={
+                      layer.freeform ? "none" : "xMidYMid meet"
                     }
-                  }}
-                  className="nodrag nopan w-full h-full bg-background/90 text-foreground border border-primary rounded px-1.5 py-0.5 outline-none resize-none"
+                  >
+                    {hasGrad && (
+                      <defs>
+                        <linearGradient
+                          id={fillId}
+                          gradientTransform={`rotate(${
+                            layer.gradient!.angle || 90
+                          } 0.5 0.5)`}
+                        >
+                          {layer.gradient!.stops.map((s, i) => (
+                            <stop
+                              key={i}
+                              offset={`${
+                                s.offset > 1 ? s.offset : s.offset * 100
+                              }%`}
+                              stopColor={resolveColor(
+                                s.color,
+                                i === 0 ? "#000000" : "#f26522"
+                              )}
+                            />
+                          ))}
+                        </linearGradient>
+                      </defs>
+                    )}
+                    <polygon
+                      points={pointsMap[layer.shape_type!] || pointsMap.star}
+                      fill={fill}
+                      stroke={
+                        layer.border_width
+                          ? resolveColor(layer.border_color, "transparent")
+                          : "none"
+                      }
+                      strokeWidth={
+                        layer.border_width
+                          ? layer.border_width *
+                            (100 / Math.max(1, layer.width))
+                          : 0
+                      }
+                      style={{
+                        filter: layer.shadow_color
+                          ? `drop-shadow(0 0 ${layer.shadow_blur || 10}px ${
+                              layer.shadow_color
+                            })`
+                          : undefined,
+                      }}
+                    />
+                  </svg>
+                </div>
+              );
+            })()}
+
+          {/* Standard Rectangle / Circle / Background / Glassmorphism Card */}
+          {(layer.type === "background" ||
+            (layer.type === "shape" &&
+              layer.shape_type !== "star" &&
+              layer.shape_type !== "hexagon" &&
+              layer.shape_type !== "diamond")) &&
+            (() => {
+              const isCircle = layer.shape_type === "circle";
+              const effectiveRadius =
+                layer.type === "background" && canvasRadius > 0
+                  ? Math.max(layer.border_radius || 0, canvasRadius)
+                  : layer.border_radius || 0;
+              const borderRadius = isCircle ? "9999px" : `${effectiveRadius}px`;
+
+              const hasGrad =
+                layer.fill_type === "solid"
+                  ? false
+                  : Boolean(
+                      layer.gradient &&
+                        layer.gradient.stops &&
+                        layer.gradient.stops.length > 0 &&
+                        (layer.fill_type === "gradient" ||
+                          layer.fill_type === "linear-gradient" ||
+                          !layer.fill_type)
+                    );
+
+              const bgValue = hasGrad
+                ? `linear-gradient(${layer.gradient!.angle ?? 90}deg, ${layer
+                    .gradient!.stops.map((s, idx) => {
+                      const num =
+                        typeof s.offset === "number"
+                          ? s.offset
+                          : parseFloat(s.offset as any) || 0;
+                      const offsetPct =
+                        num > 0 && num <= 1
+                          ? `${Math.round(num * 100)}%`
+                          : `${num}%`;
+                      const fallbackColor = idx === 0 ? "#000000" : "#f26522";
+                      return `${resolveColor(
+                        s.color,
+                        fallbackColor
+                      )} ${offsetPct}`;
+                    })
+                    .join(", ")})`
+                : resolveColor(
+                    layer.color,
+                    layer.type === "background" ? "#1e1f22" : "#2b2d31"
+                  );
+
+              const isGlass = Boolean(
+                layer.backdrop_blur && layer.backdrop_blur > 0
+              );
+              let finalBg = bgValue;
+              if (isGlass && finalBg && !hasGrad) {
+                // If opaque hex like #ffffff or #2b2d31, convert to translucent glass so the blur behind it shows!
+                if (/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(finalBg.trim())) {
+                  const hex = finalBg.trim().replace("#", "");
+                  const r = parseInt(
+                    hex.length === 3 ? hex[0] + hex[0] : hex.slice(0, 2),
+                    16
+                  );
+                  const g = parseInt(
+                    hex.length === 3 ? hex[1] + hex[1] : hex.slice(2, 4),
+                    16
+                  );
+                  const b = parseInt(
+                    hex.length === 3 ? hex[2] + hex[2] : hex.slice(4, 6),
+                    16
+                  );
+                  finalBg = `rgba(${r}, ${g}, ${b}, 0.25)`;
+                }
+              }
+
+              return (
+                <div
+                  className="w-full h-full pointer-events-none"
                   style={{
-                    fontSize: `${layer.font_size || 16}px`,
-                    fontFamily: layer.font_family || "inherit",
-                    fontWeight:
-                      layer.font_family?.toLowerCase().includes("impact") ||
-                      layer.font_family?.toLowerCase().includes("bebas")
-                        ? "normal"
-                        : layer.font_weight || "normal",
-                    fontStyle: layer.font_style || "normal",
-                    textAlign: hAlign,
+                    background: finalBg,
+                    borderRadius,
+                    borderWidth: `${layer.border_width || (isGlass ? 1 : 0)}px`,
+                    borderColor: resolveColor(
+                      layer.border_color,
+                      isGlass ? "rgba(255, 255, 255, 0.2)" : "transparent"
+                    ),
+                    borderStyle:
+                      layer.border_width || isGlass ? "solid" : "none",
+                    boxShadow: layer.shadow_color
+                      ? `0 0 ${layer.shadow_blur || 10}px ${layer.shadow_color}`
+                      : isGlass
+                      ? "0 8px 32px 0 rgba(0, 0, 0, 0.3)"
+                      : undefined,
+                    backdropFilter: layer.backdrop_blur
+                      ? `blur(${layer.backdrop_blur}px)`
+                      : undefined,
+                    WebkitBackdropFilter: layer.backdrop_blur
+                      ? `blur(${layer.backdrop_blur}px)`
+                      : undefined,
+                    filter: layer.blur ? `blur(${layer.blur}px)` : undefined,
                   }}
                 />
               );
-            }
+            })()}
 
-            const rawContent = resolveLayerValueClient(
-              layer,
-              "text",
-              layer.content || "",
-              sampleData
-            );
-            let renderedText = interpolateTemplate(rawContent, sampleData);
-            if (layer.text_transform === "uppercase") {
-              renderedText = renderedText.toUpperCase();
-            } else if (layer.text_transform === "lowercase") {
-              renderedText = renderedText.toLowerCase();
-            }
+          {/* Text Layer (with Inline Double-Click Editing & AutoFit) */}
+          {layer.type === "text" &&
+            (() => {
+              const rawAlign = String(layer.text_align || "left").toLowerCase();
+              let hAlign: "left" | "center" | "right" = "left";
+              let vAlign: "top" | "middle" | "bottom" =
+                (layer.vertical_align as any) || "middle";
 
-            let fontSize = layer.font_size || 16;
-            if (layer.auto_fit && renderedText.length > 0 && layer.width > 0) {
-              const approxCharWidth = fontSize * 0.56;
-              const estimatedWidth = renderedText.length * approxCharWidth;
-              if (estimatedWidth > layer.width) {
-                fontSize = Math.max(
-                  10,
-                  Math.floor((layer.width / Math.max(1, renderedText.length)) / 0.56)
+              if (rawAlign.includes("top")) vAlign = "top";
+              else if (rawAlign.includes("bottom")) vAlign = "bottom";
+
+              if (rawAlign.includes("right")) hAlign = "right";
+              else if (rawAlign.includes("center") || rawAlign === "middle")
+                hAlign = "center";
+              else hAlign = "left";
+
+              if (isEditingText) {
+                return (
+                  <textarea
+                    autoFocus
+                    value={draftText}
+                    onChange={(e) => {
+                      setDraftText(e.target.value);
+                      updateLayer(id, { content: e.target.value });
+                    }}
+                    onBlur={() => setIsEditingText(false)}
+                    onKeyDown={(e) => {
+                      e.stopPropagation();
+                      if (
+                        e.key === "Escape" ||
+                        (e.key === "Enter" && !e.shiftKey)
+                      ) {
+                        e.preventDefault();
+                        setIsEditingText(false);
+                      }
+                    }}
+                    className="nodrag nopan w-full h-full bg-background/90 text-foreground border border-primary rounded px-1.5 py-0.5 outline-none resize-none"
+                    style={{
+                      fontSize: `${layer.font_size || 16}px`,
+                      fontFamily: layer.font_family || "inherit",
+                      fontWeight:
+                        layer.font_family?.toLowerCase().includes("impact") ||
+                        layer.font_family?.toLowerCase().includes("bebas")
+                          ? "normal"
+                          : layer.font_weight || "normal",
+                      fontStyle: layer.font_style || "normal",
+                      textAlign: hAlign,
+                    }}
+                  />
                 );
               }
-            }
 
-            const alignItems =
-              vAlign === "top"
-                ? "flex-start"
-                : vAlign === "bottom"
-                ? "flex-end"
-                : "center";
-            const justifyContent =
-              hAlign === "center"
-                ? "center"
-                : hAlign === "right"
-                ? "flex-end"
-                : "flex-start";
+              const rawContent = resolveLayerValueClient(
+                layer,
+                "text",
+                layer.content || "",
+                sampleData
+              );
+              let renderedText = interpolateTemplate(rawContent, sampleData);
+              if (layer.text_transform === "uppercase") {
+                renderedText = renderedText.toUpperCase();
+              } else if (layer.text_transform === "lowercase") {
+                renderedText = renderedText.toLowerCase();
+              }
 
-            return (
-              <div
-                className="w-full h-full flex pointer-events-none overflow-hidden"
-                style={{
-                  alignItems,
-                  justifyContent,
-                }}
-              >
-                <div
-                  style={{
-                    width: "100%",
-                    maxWidth: "100%",
-                    fontSize: `${fontSize}px`,
-                    fontFamily: layer.font_family || "inherit",
-                    fontWeight:
-                      layer.font_family?.toLowerCase().includes("impact") ||
-                      layer.font_family?.toLowerCase().includes("bebas")
-                        ? "normal"
-                        : layer.font_weight || "normal",
-                    fontStyle: layer.font_style || "normal",
-                    lineHeight: layer.line_height || 1.25,
-                    letterSpacing: layer.letter_spacing
-                      ? `${layer.letter_spacing}px`
-                      : undefined,
-                    color: resolveColor(layer.color, "#ffffff"),
-                    textAlign: hAlign,
-                    whiteSpace: layer.truncate ? "nowrap" : "pre-wrap",
-                    wordBreak: "break-word",
-                    overflowWrap: "break-word",
-                    textOverflow: layer.truncate ? "ellipsis" : "clip",
-                    overflow: layer.truncate ? "hidden" : "visible",
-                    WebkitTextStroke:
-                      layer.stroke_width && layer.stroke_color
-                        ? `${layer.stroke_width}px ${resolveColor(layer.stroke_color)}`
-                        : undefined,
-                    textShadow: layer.shadow_color
-                      ? `0 0 ${layer.shadow_blur || 4}px ${layer.shadow_color}`
-                      : undefined,
-                  }}
-                >
-                  {renderedText}
-                </div>
-              </div>
-            );
-          })()}
-
-        {/* Image / Avatar Layer (with Polygon Masks, ObjectFit, Tint & Discord Status Dot) */}
-        {layer.type === "image" &&
-          (() => {
-            const imgSrc = resolveLayerValueClient(
-              layer,
-              "image_url",
-              layer.image_url || "",
-              sampleData
-            );
-            const rawUrl = interpolateTemplate(imgSrc, sampleData).trim();
-            const isValidUrl =
-              rawUrl.startsWith("http://") ||
-              rawUrl.startsWith("https://") ||
-              rawUrl.startsWith("data:") ||
-              rawUrl.startsWith("blob:");
-            const finalImgUrl = isValidUrl ? rawUrl : DEFAULT_PLACEHOLDER_PHOTO;
-
-            const clipPath = getClipPathForPolygon(layer.mask);
-            const isSilhouetteBorder =
-              layer.border_mode === "silhouette" ||
-              (!layer.border_mode && !layer.mask && (!layer.border_radius || layer.border_radius === 0));
-
-            const isSilhouetteShadow =
-              layer.shadow_mode === "silhouette" ||
-              (!layer.shadow_mode && !layer.mask && (!layer.border_radius || layer.border_radius === 0));
-
-            const imgFilters: string[] = [];
-            if (layer.blur) {
-              imgFilters.push(`blur(${layer.blur}px)`);
-            }
-
-            if (isSilhouetteBorder && (layer.border_width || 0) > 0) {
-              const bw = layer.border_width || 0;
-              const bc = resolveColor(layer.border_color, "#ffffff");
-              if (bw > 0 && bc) {
-                const steps = 16;
-                for (let i = 0; i < steps; i++) {
-                  const angle = (i * 2 * Math.PI) / steps;
-                  const dx = (Math.cos(angle) * bw).toFixed(1);
-                  const dy = (Math.sin(angle) * bw).toFixed(1);
-                  imgFilters.push(`drop-shadow(${dx}px ${dy}px 0 ${bc})`);
+              let fontSize = layer.font_size || 16;
+              if (
+                layer.auto_fit &&
+                renderedText.length > 0 &&
+                layer.width > 0
+              ) {
+                const approxCharWidth = fontSize * 0.56;
+                const estimatedWidth = renderedText.length * approxCharWidth;
+                if (estimatedWidth > layer.width) {
+                  fontSize = Math.max(
+                    10,
+                    Math.floor(
+                      layer.width / Math.max(1, renderedText.length) / 0.56
+                    )
+                  );
                 }
               }
-            }
 
-            if (isSilhouetteShadow && layer.shadow_color) {
-              const sBlur = layer.shadow_blur || 10;
-              const sColor = layer.shadow_color;
-              imgFilters.push(`drop-shadow(0px 2px ${sBlur}px ${sColor})`);
-            }
-
-            const bgLayer = layers?.find((l: Layer) => l.type === "background");
-            const canvasBgColor = resolveColor(bgLayer?.color, "#111214");
-
-            const statusRaw = layer.status_value
-              ? interpolateTemplate(layer.status_value, sampleData)
-                  .trim()
-                  .toLowerCase()
-              : "";
-            const minDim = Math.min(layer.width, layer.height);
-            const dotSize = Math.max(
-              12,
-              Math.round(minDim * 0.28)
-            );
-            const isCircularAvatar =
-              layer.mask === "circle" ||
-              (layer.border_radius ?? 0) >= minDim * 0.4;
-            const decorSize = Math.round(minDim * 1.2);
-
-            return (
-              <div className="w-full h-full relative pointer-events-none">
-                <div
-                  className="w-full h-full relative"
-                  style={{
-                    overflow:
-                      isSilhouetteBorder || isSilhouetteShadow
-                        ? "visible"
-                        : "hidden",
-                    borderRadius:
-                      layer.mask === "circle"
-                        ? "9999px"
-                        : `${layer.border_radius || 0}px`,
-                    borderWidth: !isSilhouetteBorder
-                      ? `${layer.border_width || 0}px`
-                      : 0,
-                    borderColor: !isSilhouetteBorder
-                      ? resolveColor(layer.border_color, "transparent")
-                      : "transparent",
-                    borderStyle:
-                      !isSilhouetteBorder && layer.border_width
-                        ? "solid"
-                        : "none",
-                    boxShadow:
-                      !isSilhouetteShadow && layer.shadow_color
-                        ? `0 0 ${layer.shadow_blur || 10}px ${layer.shadow_color}`
-                        : undefined,
-                    clipPath,
-                  }}
-                >
-                  <img
-                    src={finalImgUrl}
-                    alt={layer.name}
-                    className="w-full h-full pointer-events-none"
-                    style={{
-                      objectFit: (layer.object_fit as any) || "cover",
-                      filter:
-                        imgFilters.length > 0
-                          ? imgFilters.join(" ")
-                          : undefined,
-                    }}
-                    draggable={false}
-                  />
-                  {layer.overlay_color && (
-                    <div
-                      className="absolute inset-0 pointer-events-none"
-                      style={{ backgroundColor: layer.overlay_color }}
-                    />
-                  )}
-                </div>
-
-                {/* Discord Avatar Decoration / Frame Overlay */}
-                {layer.avatar_decoration && (
-                  <img
-                    src={interpolateTemplate(layer.avatar_decoration, sampleData)}
-                    alt="Discord Avatar Decoration"
-                    className="absolute pointer-events-none select-none z-10 max-w-none max-h-none"
-                    style={{
-                      top: "50%",
-                      left: "50%",
-                      transform: "translate(-50%, -50%)",
-                      width: `${decorSize}px`,
-                      height: `${decorSize}px`,
-                      objectFit: "contain",
-                    }}
-                    onError={(e) => {
-                      (e.target as HTMLElement).style.display = "none";
-                    }}
-                    onLoad={(e) => {
-                      (e.target as HTMLElement).style.display = "block";
-                    }}
-                    draggable={false}
-                  />
-                )}
-
-                {/* Discord Authentic Status Indicator */}
-                {statusRaw && statusRaw !== "none" && (
-                  <div
-                    className="absolute pointer-events-none z-20"
-                    style={
-                      isCircularAvatar
-                        ? {
-                            left: "85%",
-                            top: "85%",
-                            transform: "translate(-50%, -50%)",
-                          }
-                        : {
-                            right: "0px",
-                            bottom: "0px",
-                            transform: "translate(15%, 15%)",
-                          }
-                    }
-                  >
-                    <DiscordStatusBadge
-                      status={statusRaw}
-                      size={dotSize}
-                      borderColor={canvasBgColor}
-                    />
-                  </div>
-                )}
-              </div>
-            );
-          })()}
-
-        {/* Progress Bar Layer: Linear Bar, Circular Ring, or Segmented */}
-        {layer.type === "progress_bar" &&
-          (() => {
-            const valRaw = resolveLayerValueClient(
-              layer,
-              "value",
-              layer.value || "0",
-              sampleData
-            );
-            const maxRaw = resolveLayerValueClient(
-              layer,
-              "max_value",
-              layer.max_value || "100",
-              sampleData
-            );
-            const rawVal =
-              parseFloat(interpolateTemplate(valRaw, sampleData)) || 0;
-            const rawMax =
-              parseFloat(interpolateTemplate(maxRaw, sampleData)) || 100;
-            const pct = Math.min(100, Math.max(0, (rawVal / rawMax) * 100));
-
-            if (layer.progress_style === "ring") {
-              const size = Math.min(layer.width, layer.height);
-              const strokeWidth = Math.max(6, Math.round(size * 0.12));
-              const r = (size - strokeWidth) / 2;
-              const c = 2 * Math.PI * r;
-              const offset = c - (pct / 100) * c;
+              const alignItems =
+                vAlign === "top"
+                  ? "flex-start"
+                  : vAlign === "bottom"
+                  ? "flex-end"
+                  : "center";
+              const justifyContent =
+                hAlign === "center"
+                  ? "center"
+                  : hAlign === "right"
+                  ? "flex-end"
+                  : "flex-start";
 
               return (
-                <div className="w-full h-full relative flex items-center justify-center pointer-events-none">
-                  <svg
-                    width={size}
-                    height={size}
-                    viewBox={`0 0 ${size} ${size}`}
-                    className="-rotate-90"
+                <div
+                  className="w-full h-full flex pointer-events-none overflow-hidden"
+                  style={{
+                    alignItems,
+                    justifyContent,
+                  }}
+                >
+                  <div
+                    style={{
+                      width: "100%",
+                      maxWidth: "100%",
+                      fontSize: `${fontSize}px`,
+                      fontFamily: layer.font_family || "inherit",
+                      fontWeight:
+                        layer.font_family?.toLowerCase().includes("impact") ||
+                        layer.font_family?.toLowerCase().includes("bebas")
+                          ? "normal"
+                          : layer.font_weight || "normal",
+                      fontStyle: layer.font_style || "normal",
+                      lineHeight: layer.line_height || 1.25,
+                      letterSpacing: layer.letter_spacing
+                        ? `${layer.letter_spacing}px`
+                        : undefined,
+                      color: resolveColor(layer.color, "#ffffff"),
+                      textAlign: hAlign,
+                      whiteSpace: layer.truncate ? "nowrap" : "pre-wrap",
+                      wordBreak: "break-word",
+                      overflowWrap: "break-word",
+                      textOverflow: layer.truncate ? "ellipsis" : "clip",
+                      overflow: layer.truncate ? "hidden" : "visible",
+                      WebkitTextStroke:
+                        layer.stroke_width && layer.stroke_color
+                          ? `${layer.stroke_width}px ${resolveColor(
+                              layer.stroke_color
+                            )}`
+                          : undefined,
+                      textShadow: layer.shadow_color
+                        ? `0 0 ${layer.shadow_blur || 4}px ${
+                            layer.shadow_color
+                          }`
+                        : undefined,
+                    }}
                   >
-                    <circle
-                      cx={size / 2}
-                      cy={size / 2}
-                      r={r}
-                      fill="none"
-                      stroke={resolveColor(
-                        layer.background_color,
-                        "rgba(255, 255, 255, 0.15)"
-                      )}
-                      strokeWidth={strokeWidth}
-                    />
-                    <circle
-                      cx={size / 2}
-                      cy={size / 2}
-                      r={r}
-                      fill="none"
-                      stroke={resolveColor(layer.fill_color, "#5865F2")}
-                      strokeWidth={strokeWidth}
-                      strokeDasharray={c}
-                      strokeDashoffset={offset}
-                      strokeLinecap="round"
-                    />
-                  </svg>
-                  {layer.show_text && (
-                    <span
-                      className="absolute inset-0 flex items-center justify-center"
+                    {renderedText}
+                  </div>
+                </div>
+              );
+            })()}
+
+          {/* Image / Avatar Layer (with Polygon Masks, ObjectFit, Tint & Discord Status Dot) */}
+          {layer.type === "image" &&
+            (() => {
+              const imgSrc = resolveLayerValueClient(
+                layer,
+                "image_url",
+                layer.image_url || "",
+                sampleData
+              );
+              const rawUrl = interpolateTemplate(imgSrc, sampleData).trim();
+              const isValidUrl =
+                rawUrl.startsWith("http://") ||
+                rawUrl.startsWith("https://") ||
+                rawUrl.startsWith("data:") ||
+                rawUrl.startsWith("blob:");
+              const finalImgUrl = isValidUrl
+                ? rawUrl
+                : DEFAULT_PLACEHOLDER_PHOTO;
+
+              const clipPath = getClipPathForPolygon(layer.mask);
+              const isSilhouetteBorder =
+                layer.border_mode === "silhouette" ||
+                (!layer.border_mode &&
+                  !layer.mask &&
+                  (!layer.border_radius || layer.border_radius === 0));
+
+              const isSilhouetteShadow =
+                layer.shadow_mode === "silhouette" ||
+                (!layer.shadow_mode &&
+                  !layer.mask &&
+                  (!layer.border_radius || layer.border_radius === 0));
+
+              const imgFilters: string[] = [];
+              if (layer.blur) {
+                imgFilters.push(`blur(${layer.blur}px)`);
+              }
+
+              if (isSilhouetteBorder && (layer.border_width || 0) > 0) {
+                const bw = layer.border_width || 0;
+                const bc = resolveColor(layer.border_color, "#ffffff");
+                if (bw > 0 && bc) {
+                  const steps = 16;
+                  for (let i = 0; i < steps; i++) {
+                    const angle = (i * 2 * Math.PI) / steps;
+                    const dx = (Math.cos(angle) * bw).toFixed(1);
+                    const dy = (Math.sin(angle) * bw).toFixed(1);
+                    imgFilters.push(`drop-shadow(${dx}px ${dy}px 0 ${bc})`);
+                  }
+                }
+              }
+
+              if (isSilhouetteShadow && layer.shadow_color) {
+                const sBlur = layer.shadow_blur || 10;
+                const sColor = layer.shadow_color;
+                imgFilters.push(`drop-shadow(0px 2px ${sBlur}px ${sColor})`);
+              }
+
+              const bgLayer = layers?.find(
+                (l: Layer) => l.type === "background"
+              );
+              const canvasBgColor = resolveColor(bgLayer?.color, "#111214");
+
+              const statusRaw = layer.status_value
+                ? interpolateTemplate(layer.status_value, sampleData)
+                    .trim()
+                    .toLowerCase()
+                : "";
+              const minDim = Math.min(layer.width, layer.height);
+              const dotSize = Math.max(12, Math.round(minDim * 0.28));
+              const isCircularAvatar =
+                layer.mask === "circle" ||
+                (layer.border_radius ?? 0) >= minDim * 0.4;
+              const decorSize = Math.round(minDim * 1.2);
+
+              return (
+                <div className="w-full h-full relative pointer-events-none">
+                  <div
+                    className="w-full h-full relative"
+                    style={{
+                      overflow:
+                        isSilhouetteBorder || isSilhouetteShadow
+                          ? "visible"
+                          : "hidden",
+                      borderRadius:
+                        layer.mask === "circle"
+                          ? "9999px"
+                          : `${layer.border_radius || 0}px`,
+                      borderWidth: !isSilhouetteBorder
+                        ? `${layer.border_width || 0}px`
+                        : 0,
+                      borderColor: !isSilhouetteBorder
+                        ? resolveColor(layer.border_color, "transparent")
+                        : "transparent",
+                      borderStyle:
+                        !isSilhouetteBorder && layer.border_width
+                          ? "solid"
+                          : "none",
+                      boxShadow:
+                        !isSilhouetteShadow && layer.shadow_color
+                          ? `0 0 ${layer.shadow_blur || 10}px ${
+                              layer.shadow_color
+                            }`
+                          : undefined,
+                      clipPath,
+                    }}
+                  >
+                    <img
+                      src={finalImgUrl}
+                      alt={layer.name}
+                      className="w-full h-full pointer-events-none"
                       style={{
-                        color: resolveColor(layer.text_color, "#ffffff"),
-                        fontFamily: layer.font_family || "inherit",
-                        fontSize: `${layer.font_size || 14}px`,
-                        fontWeight: layer.font_weight || "bold",
+                        objectFit: (layer.object_fit as any) || "cover",
+                        filter:
+                          imgFilters.length > 0
+                            ? imgFilters.join(" ")
+                            : undefined,
                       }}
+                      draggable={false}
+                    />
+                    {layer.overlay_color && (
+                      <div
+                        className="absolute inset-0 pointer-events-none"
+                        style={{ backgroundColor: layer.overlay_color }}
+                      />
+                    )}
+                  </div>
+
+                  {/* Discord Avatar Decoration / Frame Overlay */}
+                  {layer.avatar_decoration && (
+                    <img
+                      src={interpolateTemplate(
+                        layer.avatar_decoration,
+                        sampleData
+                      )}
+                      alt="Discord Avatar Decoration"
+                      className="absolute pointer-events-none select-none z-10 max-w-none max-h-none"
+                      style={{
+                        top: "50%",
+                        left: "50%",
+                        transform: "translate(-50%, -50%)",
+                        width: `${decorSize}px`,
+                        height: `${decorSize}px`,
+                        objectFit: "contain",
+                      }}
+                      onError={(e) => {
+                        (e.target as HTMLElement).style.display = "none";
+                      }}
+                      onLoad={(e) => {
+                        (e.target as HTMLElement).style.display = "block";
+                      }}
+                      draggable={false}
+                    />
+                  )}
+
+                  {/* Discord Authentic Status Indicator */}
+                  {statusRaw && statusRaw !== "none" && (
+                    <div
+                      className="absolute pointer-events-none z-20"
+                      style={
+                        isCircularAvatar
+                          ? {
+                              left: "85%",
+                              top: "85%",
+                              transform: "translate(-50%, -50%)",
+                            }
+                          : {
+                              right: "0px",
+                              bottom: "0px",
+                              transform: "translate(15%, 15%)",
+                            }
+                      }
                     >
-                      {Math.round(pct)}%
-                    </span>
+                      <DiscordStatusBadge
+                        status={statusRaw}
+                        size={dotSize}
+                        borderColor={canvasBgColor}
+                      />
+                    </div>
                   )}
                 </div>
               );
-            }
+            })()}
 
-            if (layer.progress_style === "segmented") {
-              const segments = 10;
-              const activeSegments = Math.round((pct / 100) * segments);
+          {/* Progress Bar Layer: Linear Bar, Circular Ring, or Segmented */}
+          {layer.type === "progress_bar" &&
+            (() => {
+              const valRaw = resolveLayerValueClient(
+                layer,
+                "value",
+                layer.value || "0",
+                sampleData
+              );
+              const maxRaw = resolveLayerValueClient(
+                layer,
+                "max_value",
+                layer.max_value || "100",
+                sampleData
+              );
+              const rawVal =
+                parseFloat(interpolateTemplate(valRaw, sampleData)) || 0;
+              const rawMax =
+                parseFloat(interpolateTemplate(maxRaw, sampleData)) || 100;
+              const pct = Math.min(100, Math.max(0, (rawVal / rawMax) * 100));
+
+              if (layer.progress_style === "ring") {
+                const size = Math.min(layer.width, layer.height);
+                const strokeWidth = Math.max(6, Math.round(size * 0.12));
+                const r = (size - strokeWidth) / 2;
+                const c = 2 * Math.PI * r;
+                const offset = c - (pct / 100) * c;
+
+                return (
+                  <div className="w-full h-full relative flex items-center justify-center pointer-events-none">
+                    <svg
+                      width={size}
+                      height={size}
+                      viewBox={`0 0 ${size} ${size}`}
+                      className="-rotate-90"
+                    >
+                      <circle
+                        cx={size / 2}
+                        cy={size / 2}
+                        r={r}
+                        fill="none"
+                        stroke={resolveColor(
+                          layer.background_color,
+                          "rgba(255, 255, 255, 0.15)"
+                        )}
+                        strokeWidth={strokeWidth}
+                      />
+                      <circle
+                        cx={size / 2}
+                        cy={size / 2}
+                        r={r}
+                        fill="none"
+                        stroke={resolveColor(layer.fill_color, "#5865F2")}
+                        strokeWidth={strokeWidth}
+                        strokeDasharray={c}
+                        strokeDashoffset={offset}
+                        strokeLinecap="round"
+                      />
+                    </svg>
+                    {layer.show_text && (
+                      <span
+                        className="absolute inset-0 flex items-center justify-center"
+                        style={{
+                          color: resolveColor(layer.text_color, "#ffffff"),
+                          fontFamily: layer.font_family || "inherit",
+                          fontSize: `${layer.font_size || 14}px`,
+                          fontWeight: layer.font_weight || "bold",
+                        }}
+                      >
+                        {Math.round(pct)}%
+                      </span>
+                    )}
+                  </div>
+                );
+              }
+
+              if (layer.progress_style === "segmented") {
+                const segments = 10;
+                const activeSegments = Math.round((pct / 100) * segments);
+                return (
+                  <div className="w-full h-full flex items-center gap-1.5 pointer-events-none relative">
+                    {Array.from({ length: segments }).map((_, idx) => (
+                      <div
+                        key={idx}
+                        className="flex-1 h-full transition-colors"
+                        style={{
+                          borderRadius: `${Math.min(
+                            4,
+                            layer.border_radius || 4
+                          )}px`,
+                          backgroundColor:
+                            idx < activeSegments
+                              ? resolveColor(layer.fill_color, "#5865F2")
+                              : resolveColor(
+                                  layer.background_color,
+                                  "rgba(255, 255, 255, 0.15)"
+                                ),
+                        }}
+                      />
+                    ))}
+                    {layer.show_text && (
+                      <span
+                        className="absolute inset-0 flex items-center justify-center z-10"
+                        style={{
+                          color: resolveColor(layer.text_color, "#ffffff"),
+                          fontFamily: layer.font_family || "inherit",
+                          fontSize: `${layer.font_size || 12}px`,
+                          fontWeight: layer.font_weight || "bold",
+                        }}
+                      >
+                        {Math.round(pct)}%
+                      </span>
+                    )}
+                  </div>
+                );
+              }
+
               return (
-                <div className="w-full h-full flex items-center gap-1.5 pointer-events-none relative">
-                  {Array.from({ length: segments }).map((_, idx) => (
-                    <div
-                      key={idx}
-                      className="flex-1 h-full transition-colors"
-                      style={{
-                        borderRadius: `${Math.min(4, layer.border_radius || 4)}px`,
-                        backgroundColor:
-                          idx < activeSegments
-                            ? resolveColor(layer.fill_color, "#5865F2")
-                            : resolveColor(
-                                layer.background_color,
-                                "rgba(255, 255, 255, 0.15)"
-                              ),
-                      }}
-                    />
-                  ))}
+                <div
+                  className="w-full h-full relative overflow-hidden pointer-events-none flex items-center justify-center"
+                  style={{
+                    backgroundColor: resolveColor(
+                      layer.background_color,
+                      "rgba(255, 255, 255, 0.15)"
+                    ),
+                    borderRadius: `${layer.border_radius || 0}px`,
+                    borderWidth: `${layer.border_width || 0}px`,
+                    borderColor: resolveColor(
+                      layer.border_color,
+                      "transparent"
+                    ),
+                    borderStyle: layer.border_width ? "solid" : "none",
+                  }}
+                >
+                  <div
+                    className="h-full absolute left-0 top-0 transition-all"
+                    style={{
+                      width: `${pct}%`,
+                      background:
+                        (layer.fill_type === "gradient" ||
+                          layer.fill_type === "linear-gradient") &&
+                        layer.fill_gradient &&
+                        layer.fill_gradient.stops &&
+                        layer.fill_gradient.stops.length >= 2
+                          ? `linear-gradient(${
+                              layer.fill_gradient.angle || 90
+                            }deg, ${layer.fill_gradient.stops
+                              .map(
+                                (s) =>
+                                  `${resolveColor(s.color)} ${
+                                    s.offset > 1 ? s.offset : s.offset * 100
+                                  }%`
+                              )
+                              .join(", ")})`
+                          : resolveColor(layer.fill_color, "#5865F2"),
+                      borderRadius: `${layer.border_radius || 0}px`,
+                    }}
+                  />
                   {layer.show_text && (
                     <span
-                      className="absolute inset-0 flex items-center justify-center z-10"
+                      className="relative z-10"
                       style={{
                         color: resolveColor(layer.text_color, "#ffffff"),
                         fontFamily: layer.font_family || "inherit",
@@ -960,179 +1116,137 @@ function LayerNode({ id, data, selected }: NodeProps) {
                   )}
                 </div>
               );
-            }
+            })()}
 
-            return (
-              <div
-                className="w-full h-full relative overflow-hidden pointer-events-none flex items-center justify-center"
-                style={{
-                  backgroundColor: resolveColor(
-                    layer.background_color,
-                    "rgba(255, 255, 255, 0.15)"
-                  ),
-                  borderRadius: `${layer.border_radius || 0}px`,
-                  borderWidth: `${layer.border_width || 0}px`,
-                  borderColor: resolveColor(layer.border_color, "transparent"),
-                  borderStyle: layer.border_width ? "solid" : "none",
-                }}
-              >
+          {layer.type === "badge" &&
+            (() => {
+              const lblRaw = resolveLayerValueClient(
+                layer,
+                "label",
+                layer.label || "",
+                sampleData
+              );
+              return (
                 <div
-                  className="h-full absolute left-0 top-0 transition-all"
+                  className="w-full h-full flex items-center justify-center font-medium leading-none pointer-events-none"
                   style={{
-                    width: `${pct}%`,
-                    background:
-                      (layer.fill_type === "gradient" ||
-                        layer.fill_type === "linear-gradient") &&
-                      layer.fill_gradient &&
-                      layer.fill_gradient.stops &&
-                      layer.fill_gradient.stops.length >= 2
-                        ? `linear-gradient(${layer.fill_gradient.angle || 90}deg, ${layer.fill_gradient.stops
-                            .map(
-                              (s) =>
-                                `${resolveColor(s.color)} ${s.offset > 1 ? s.offset : s.offset * 100}%`
-                            )
-                            .join(", ")})`
-                        : resolveColor(layer.fill_color, "#5865F2"),
-                    borderRadius: `${layer.border_radius || 0}px`,
+                    backgroundColor: resolveColor(layer.color, "#5865F2"),
+                    color: resolveColor(layer.text_color, "#ffffff"),
+                    fontSize: `${layer.font_size || 12}px`,
+                    fontFamily: layer.font_family || "inherit",
+                    fontWeight: layer.font_weight || "bold",
+                    borderRadius: `${layer.border_radius || 9999}px`,
+                    borderWidth: `${layer.border_width || 0}px`,
+                    borderColor: resolveColor(
+                      layer.border_color,
+                      "transparent"
+                    ),
+                    borderStyle: layer.border_width ? "solid" : "none",
+                    boxShadow: layer.shadow_color
+                      ? `0 0 ${layer.shadow_blur || 10}px ${layer.shadow_color}`
+                      : undefined,
                   }}
-                />
-                {layer.show_text && (
-                  <span
-                    className="relative z-10"
-                    style={{
-                      color: resolveColor(layer.text_color, "#ffffff"),
-                      fontFamily: layer.font_family || "inherit",
-                      fontSize: `${layer.font_size || 12}px`,
-                      fontWeight: layer.font_weight || "bold",
-                    }}
-                  >
-                    {Math.round(pct)}%
-                  </span>
-                )}
-              </div>
-            );
-          })()}
+                >
+                  {interpolateTemplate(lblRaw, sampleData)}
+                </div>
+              );
+            })()}
 
-        {layer.type === "badge" &&
-          (() => {
-            const lblRaw = resolveLayerValueClient(
-              layer,
-              "label",
-              layer.label || "",
-              sampleData
-            );
-            return (
-              <div
-                className="w-full h-full flex items-center justify-center font-medium leading-none pointer-events-none"
-                style={{
-                  backgroundColor: resolveColor(layer.color, "#5865F2"),
-                  color: resolveColor(layer.text_color, "#ffffff"),
-                  fontSize: `${layer.font_size || 12}px`,
-                  fontFamily: layer.font_family || "inherit",
-                  fontWeight: layer.font_weight || "bold",
-                  borderRadius: `${layer.border_radius || 9999}px`,
-                  borderWidth: `${layer.border_width || 0}px`,
-                  borderColor: resolveColor(layer.border_color, "transparent"),
-                  borderStyle: layer.border_width ? "solid" : "none",
-                  boxShadow: layer.shadow_color
-                    ? `0 0 ${layer.shadow_blur || 10}px ${layer.shadow_color}`
-                    : undefined,
-                }}
-              >
-                {interpolateTemplate(lblRaw, sampleData)}
-              </div>
-            );
-          })()}
+          {layer.type === "repeater" &&
+            (() => {
+              const expr = layer.items_expression || "items";
+              const itemsVal = resolveValue(expr, sampleData);
+              const itemsList: any[] = Array.isArray(itemsVal)
+                ? itemsVal
+                : [1, 2, 3];
+              const limit = layer.max_items || 5;
+              const visibleItems = itemsList.slice(0, limit);
+              const tpl: any = layer.item_template || {
+                show_rank: true,
+                name_field: "username",
+                score_field: "xp",
+                row_background_color: "#2b2d31",
+                border_radius: 8,
+              };
 
-        {layer.type === "repeater" &&
-          (() => {
-            const expr = layer.items_expression || "items";
-            const itemsVal = resolveValue(expr, sampleData);
-            const itemsList: any[] = Array.isArray(itemsVal)
-              ? itemsVal
-              : [1, 2, 3];
-            const limit = layer.max_items || 5;
-            const visibleItems = itemsList.slice(0, limit);
-            const tpl: any = layer.item_template || {
-              show_rank: true,
-              name_field: "username",
-              score_field: "xp",
-              row_background_color: "#2b2d31",
-              border_radius: 8,
-            };
+              return (
+                <div
+                  className="w-full h-full flex pointer-events-none"
+                  style={{
+                    flexDirection:
+                      layer.direction === "horizontal" ? "row" : "column",
+                    gap: `${layer.gap || 8}px`,
+                  }}
+                >
+                  {visibleItems.map((item, idx) => {
+                    const itemContext =
+                      typeof item === "object" && item !== null
+                        ? {
+                            ...sampleData,
+                            ...item,
+                            rank: idx + 1,
+                            index: idx + 1,
+                          }
+                        : { ...sampleData, rank: idx + 1, index: idx + 1 };
+                    const name = tpl.name_field
+                      ? String(itemContext[tpl.name_field] || `User ${idx + 1}`)
+                      : `User ${idx + 1}`;
+                    const score = tpl.score_field
+                      ? String(
+                          itemContext[tpl.score_field] || `${(5 - idx) * 100}`
+                        )
+                      : "";
 
-            return (
-              <div
-                className="w-full h-full flex pointer-events-none"
-                style={{
-                  flexDirection:
-                    layer.direction === "horizontal" ? "row" : "column",
-                  gap: `${layer.gap || 8}px`,
-                }}
-              >
-                {visibleItems.map((item, idx) => {
-                  const itemContext =
-                    typeof item === "object" && item !== null
-                      ? { ...sampleData, ...item, rank: idx + 1, index: idx + 1 }
-                      : { ...sampleData, rank: idx + 1, index: idx + 1 };
-                  const name = tpl.name_field
-                    ? String(itemContext[tpl.name_field] || `User ${idx + 1}`)
-                    : `User ${idx + 1}`;
-                  const score = tpl.score_field
-                    ? String(
-                        itemContext[tpl.score_field] || `${(5 - idx) * 100}`
-                      )
-                    : "";
-
-                  return (
-                    <div
-                      key={idx}
-                      className="flex items-center justify-between px-3 shrink-0"
-                      style={{
-                        height: `${layer.item_height || 40}px`,
-                        backgroundColor: tpl.row_background_color || "#2b2d31",
-                        borderRadius: `${tpl.border_radius || 8}px`,
-                      }}
-                    >
-                      <div className="flex items-center space-x-2">
-                        {tpl.show_rank && (
+                    return (
+                      <div
+                        key={idx}
+                        className="flex items-center justify-between px-3 shrink-0"
+                        style={{
+                          height: `${layer.item_height || 40}px`,
+                          backgroundColor:
+                            tpl.row_background_color || "#2b2d31",
+                          borderRadius: `${tpl.border_radius || 8}px`,
+                        }}
+                      >
+                        <div className="flex items-center space-x-2">
+                          {tpl.show_rank && (
+                            <span
+                              className="font-bold text-xs"
+                              style={{
+                                color: tpl.rank_color || "#949ba4",
+                                fontFamily: layer.font_family || "inherit",
+                              }}
+                            >
+                              #{idx + 1}
+                            </span>
+                          )}
                           <span
-                            className="font-bold text-xs"
+                            className="text-xs font-medium"
                             style={{
-                              color: tpl.rank_color || "#949ba4",
+                              color: tpl.name_color || "#ffffff",
                               fontFamily: layer.font_family || "inherit",
                             }}
                           >
-                            #{idx + 1}
+                            {name}
+                          </span>
+                        </div>
+                        {score && (
+                          <span
+                            className="text-xs font-semibold"
+                            style={{
+                              color: tpl.score_color || "#5865F2",
+                              fontFamily: layer.font_family || "inherit",
+                            }}
+                          >
+                            {score}
                           </span>
                         )}
-                        <span
-                          className="text-xs font-medium"
-                          style={{
-                            color: tpl.name_color || "#ffffff",
-                            fontFamily: layer.font_family || "inherit",
-                          }}
-                        >
-                          {name}
-                        </span>
                       </div>
-                      {score && (
-                        <span
-                          className="text-xs font-semibold"
-                          style={{
-                            color: tpl.score_color || "#5865F2",
-                            fontFamily: layer.font_family || "inherit",
-                          }}
-                        >
-                          {score}
-                        </span>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            );
-          })()}
+                    );
+                  })}
+                </div>
+              );
+            })()}
         </div>
       </div>
     </div>
@@ -1152,7 +1266,8 @@ function buildNodes(
   const sampleData = template.sample_data || {};
   const canvasRadius =
     template.data?.border_radius ??
-    template.data?.layers?.find((l: Layer) => l.type === "background")?.border_radius ??
+    template.data?.layers?.find((l: Layer) => l.type === "background")
+      ?.border_radius ??
     0;
 
   const artboardNode: Node = {
@@ -1218,7 +1333,9 @@ function InnerImageCanvas() {
   const removeLayer = useImageEditorStore((s) => s.removeLayer);
   const duplicateLayer = useImageEditorStore((s) => s.duplicateLayer);
   const reorderLayer = useImageEditorStore((s) => s.reorderLayer);
-  const updateLayerTransient = useImageEditorStore((s) => s.updateLayerTransient);
+  const updateLayerTransient = useImageEditorStore(
+    (s) => s.updateLayerTransient
+  );
   const beginAction = useImageEditorStore((s) => s.beginAction);
   const endAction = useImageEditorStore((s) => s.endAction);
   const template = useImageEditorStore((s) => s.template);
@@ -1322,7 +1439,11 @@ function InnerImageCanvas() {
         ];
 
         for (const other of template.data.layers) {
-          if (other.id === node.id || other.visible === false || other.type === "background") {
+          if (
+            other.id === node.id ||
+            other.visible === false ||
+            other.type === "background"
+          ) {
             continue;
           }
           vCandidates.push(
@@ -1566,7 +1687,9 @@ function InnerImageCanvas() {
   ]);
 
   return (
-    <ImageContextMenu onFitView={() => fitView({ padding: 0.2, duration: 200 })}>
+    <ImageContextMenu
+      onFitView={() => fitView({ padding: 0.2, duration: 200 })}
+    >
       <div className="w-full h-full relative flex-1">
         <ReactFlow
           nodes={nodes}

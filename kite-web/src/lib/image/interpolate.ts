@@ -20,7 +20,10 @@ export function resolveValue(path: string, context: Record<string, any>): any {
   if (context[trimmed] !== undefined && context[trimmed] !== null) {
     return context[trimmed];
   }
-  if (context[`{{${target}}}`] !== undefined && context[`{{${target}}}`] !== null) {
+  if (
+    context[`{{${target}}}`] !== undefined &&
+    context[`{{${target}}}`] !== null
+  ) {
     return context[`{{${target}}}`];
   }
 
@@ -61,7 +64,8 @@ export function resolveValue(path: string, context: Record<string, any>): any {
     target === "photo.inverse" ||
     target === "avatar.inverse"
   ) {
-    const isDom = target.endsWith(".dominant") || target.endsWith(".dominant_inverse");
+    const isDom =
+      target.endsWith(".dominant") || target.endsWith(".dominant_inverse");
     const isInv =
       target.endsWith(".inverse") ||
       target.endsWith(".inverted") ||
@@ -95,7 +99,9 @@ export function resolveValue(path: string, context: Record<string, any>): any {
     };
 
     if (Array.isArray(context._layers)) {
-      const imgLayers = context._layers.filter((l: any) => l && l.type === "image");
+      const imgLayers = context._layers.filter(
+        (l: any) => l && l.type === "image"
+      );
       const usedSlugs = new Map<string, number>();
 
       for (let i = 0; i < imgLayers.length; i++) {
@@ -103,11 +109,18 @@ export function resolveValue(path: string, context: Record<string, any>): any {
         const identifiers: string[] = [];
         if (l.id) identifiers.push(l.id.toLowerCase());
 
-        const m = typeof l.image_url === "string" ? l.image_url.match(/\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}/) : null;
+        const m =
+          typeof l.image_url === "string"
+            ? l.image_url.match(/\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}/)
+            : null;
         if (m) identifiers.push(m[1].toLowerCase());
 
         if (l.name) {
-          const rawSlug = l.name.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "") || "image";
+          const rawSlug =
+            l.name
+              .toLowerCase()
+              .replace(/[^a-z0-9]+/g, "_")
+              .replace(/^_+|_+$/g, "") || "image";
           const count = (usedSlugs.get(rawSlug) || 0) + 1;
           usedSlugs.set(rawSlug, count);
           const disambiguated = count === 1 ? rawSlug : `${rawSlug}_${count}`;
@@ -139,7 +152,10 @@ export function resolveValue(path: string, context: Record<string, any>): any {
       }
     }
 
-    if (!imgUrl && (baseKey === "photo" || baseKey === "avatar" || baseKey === "image")) {
+    if (
+      !imgUrl &&
+      (baseKey === "photo" || baseKey === "avatar" || baseKey === "image")
+    ) {
       if (Array.isArray(context._layers)) {
         const first = context._layers.find((l: any) => l && l.type === "image");
         if (first) {
@@ -158,20 +174,24 @@ export function resolveValue(path: string, context: Record<string, any>): any {
     }
 
     if (!imgUrl) {
-      imgUrl =
-        "https://cdn.discordapp.com/app-icons/1500112380464726106/dc6d484228e2e40291d539e809e392fe?size=1024";
+      imgUrl = "https://cdn.discordapp.com/embed/avatars/0.png";
     }
 
     const cached = getCachedPhotoColors(imgUrl);
     if (cached) {
       if (isInv) {
-        return isDom ? (cached.dominantInverse || cached.inverse) : cached.inverse;
+        return isDom
+          ? cached.dominantInverse || cached.inverse
+          : cached.inverse;
       }
       return isDom ? cached.dominant : cached.average;
     }
     extractColorsFromImage(imgUrl, undefined, slotIndex);
     const fallback = getDistinctFallbackColors(imgUrl || baseKey, slotIndex);
-    if (isInv) return isDom ? (fallback.dominantInverse || fallback.inverse) : fallback.inverse;
+    if (isInv)
+      return isDom
+        ? fallback.dominantInverse || fallback.inverse
+        : fallback.inverse;
     return isDom ? fallback.dominant : fallback.average;
   }
 
@@ -189,7 +209,9 @@ export function resolveLayerValueClient(
   const aliases =
     fieldName === "content" || fieldName === "text"
       ? ["text", "content"]
-      : fieldName === "image_url" || fieldName === "url" || fieldName === "avatar"
+      : fieldName === "image_url" ||
+        fieldName === "url" ||
+        fieldName === "avatar"
       ? ["image_url", "url", "avatar"]
       : fieldName === "label"
       ? ["label", "text"]
@@ -201,7 +223,10 @@ export function resolveLayerValueClient(
   if (layer.id) candidates.push(layer.id);
   if (layer.name) {
     candidates.push(layer.name);
-    const slug = layer.name.toLowerCase().replace(/[\s-]+/g, "_").replace(/^_+|_+$/g, "");
+    const slug = layer.name
+      .toLowerCase()
+      .replace(/[\s-]+/g, "_")
+      .replace(/^_+|_+$/g, "");
     if (slug && slug !== layer.id.toLowerCase()) {
       candidates.push(slug);
     }
@@ -214,7 +239,11 @@ export function resolveLayerValueClient(
         if (vars[k] !== undefined && vars[k] !== null && vars[k] !== "") {
           return String(vars[k]);
         }
-        if (vars[`{{${k}}}`] !== undefined && vars[`{{${k}}}`] !== null && vars[`{{${k}}}`] !== "") {
+        if (
+          vars[`{{${k}}}`] !== undefined &&
+          vars[`{{${k}}}`] !== null &&
+          vars[`{{${k}}}`] !== ""
+        ) {
           return String(vars[`{{${k}}}`]);
         }
       }
@@ -223,26 +252,44 @@ export function resolveLayerValueClient(
 
   // 2. Direct layer ID check
   if (layer.id) {
-    if (vars[layer.id] !== undefined && vars[layer.id] !== null && vars[layer.id] !== "") {
+    if (
+      vars[layer.id] !== undefined &&
+      vars[layer.id] !== null &&
+      vars[layer.id] !== ""
+    ) {
       return String(vars[layer.id]);
     }
-    if (vars[`{{${layer.id}}}`] !== undefined && vars[`{{${layer.id}}}`] !== null && vars[`{{${layer.id}}}`] !== "") {
+    if (
+      vars[`{{${layer.id}}}`] !== undefined &&
+      vars[`{{${layer.id}}}`] !== null &&
+      vars[`{{${layer.id}}}`] !== ""
+    ) {
       return String(vars[`{{${layer.id}}}`]);
     }
   }
 
   const isExplicitImageUrl =
-    (fieldName === "image_url" || fieldName === "url" || fieldName === "avatar") &&
+    (fieldName === "image_url" ||
+      fieldName === "url" ||
+      fieldName === "avatar") &&
     /^(https?:|data:)/.test(defaultValue) &&
     defaultValue !== DEFAULT_PLACEHOLDER_PHOTO;
 
   // 3. Candidate name check alone, provided defaultValue doesn't contain an inline template placeholder
   if (!defaultValue.includes("{{") && !isExplicitImageUrl) {
     for (const cand of candidates) {
-      if (vars[cand] !== undefined && vars[cand] !== null && vars[cand] !== "") {
+      if (
+        vars[cand] !== undefined &&
+        vars[cand] !== null &&
+        vars[cand] !== ""
+      ) {
         return String(vars[cand]);
       }
-      if (vars[`{{${cand}}}`] !== undefined && vars[`{{${cand}}}`] !== null && vars[`{{${cand}}}`] !== "") {
+      if (
+        vars[`{{${cand}}}`] !== undefined &&
+        vars[`{{${cand}}}`] !== null &&
+        vars[`{{${cand}}}`] !== ""
+      ) {
         return String(vars[`{{${cand}}}`]);
       }
     }

@@ -19,7 +19,10 @@ import {
 } from "@/components/ui/select";
 import { CheckIcon, PipetteIcon, PlusIcon, XIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { useImageEditorStore, DEFAULT_PLACEHOLDER_PHOTO } from "@/lib/image/state";
+import {
+  useImageEditorStore,
+  DEFAULT_PLACEHOLDER_PHOTO,
+} from "@/lib/image/state";
 import { resolveValue } from "@/lib/image/interpolate";
 import { Layer } from "@/lib/types/image.gen";
 import {
@@ -37,12 +40,29 @@ import {
 // ===========================================================================
 
 const DEFAULT_COLORS = [
-  "#000000", "#1e1f22", "#4e5058", "#80848e", "#b5bac1", "#ffffff",
-  "#ed4245", "#f26522", "#fee75c", "#57f287", "#00b0f4", "#5865f2",
-  "#9b59b6", "#eb459e",
+  "#000000",
+  "#1e1f22",
+  "#4e5058",
+  "#80848e",
+  "#b5bac1",
+  "#ffffff",
+  "#ed4245",
+  "#f26522",
+  "#fee75c",
+  "#57f287",
+  "#00b0f4",
+  "#5865f2",
+  "#9b59b6",
+  "#eb459e",
 ];
 
-const DEFAULT_SAVED_COLORS = ["#5865f2", "#57f287", "#fee75c", "#eb459e", "#ed4245"];
+const DEFAULT_SAVED_COLORS = [
+  "#5865f2",
+  "#57f287",
+  "#fee75c",
+  "#eb459e",
+  "#ed4245",
+];
 
 const RECENT_KEY = "kite_img_recent_colors";
 const SAVED_KEY = "kite_img_saved_colors";
@@ -52,9 +72,21 @@ const MAX_RECENT = 12;
 type PhotoKind = "dominant" | "average" | "inverse";
 
 const PHOTO_KINDS: { kind: PhotoKind; label: string; hint: string }[] = [
-  { kind: "dominant", label: "Dominant", hint: "Most prominent color in this image" },
-  { kind: "average", label: "Average", hint: "Average pixel color of this image" },
-  { kind: "inverse", label: "Inverse", hint: "Inverted complement of this image" },
+  {
+    kind: "dominant",
+    label: "Dominant",
+    hint: "Most prominent color in this image",
+  },
+  {
+    kind: "average",
+    label: "Average",
+    hint: "Average pixel color of this image",
+  },
+  {
+    kind: "inverse",
+    label: "Inverse",
+    hint: "Inverted complement of this image",
+  },
 ];
 
 /** Matches {{some_var.dominant}} / .average / .inverse (+ legacy aliases). */
@@ -76,7 +108,11 @@ export function isHexColor(v: string) {
 }
 
 export function isDynamicColor(v: unknown): v is string {
-  return typeof v === "string" && v.trim().startsWith("{{") && v.trim().endsWith("}}");
+  return (
+    typeof v === "string" &&
+    v.trim().startsWith("{{") &&
+    v.trim().endsWith("}}")
+  );
 }
 
 export function slugify(s: string): string {
@@ -107,7 +143,10 @@ export function useResolvedHex(value: string, placeholder = "#000000") {
 
   if (dynamic) {
     const res = resolveValue(value, context);
-    if (typeof res === "string" && (res.startsWith("#") || res.startsWith("rgb"))) {
+    if (
+      typeof res === "string" &&
+      (res.startsWith("#") || res.startsWith("rgb"))
+    ) {
       return toHexColor(res);
     }
   }
@@ -128,7 +167,9 @@ function readList(key: string, fallback: string[]): string[] {
     const raw = localStorage.getItem(key);
     if (!raw) return fallback;
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.filter((c) => typeof c === "string") : fallback;
+    return Array.isArray(parsed)
+      ? parsed.filter((c) => typeof c === "string")
+      : fallback;
   } catch {
     return fallback;
   }
@@ -144,7 +185,10 @@ function writeList(key: string, list: string[]) {
 
 function pushRecentColor(hex: string): string[] {
   const lower = toHexColor(hex);
-  const next = [lower, ...readList(RECENT_KEY, []).filter((c) => c !== lower)].slice(0, MAX_RECENT);
+  const next = [
+    lower,
+    ...readList(RECENT_KEY, []).filter((c) => c !== lower),
+  ].slice(0, MAX_RECENT);
   writeList(RECENT_KEY, next);
   window.dispatchEvent(new CustomEvent("kite-recent-colors"));
   return next;
@@ -198,7 +242,10 @@ export function ColorPanelProvider({
   const prevTabRef = useRef(tab);
 
   useEffect(() => {
-    if (prevLayerIdRef.current !== selectedLayerId || prevTabRef.current !== tab) {
+    if (
+      prevLayerIdRef.current !== selectedLayerId ||
+      prevTabRef.current !== tab
+    ) {
       prevLayerIdRef.current = selectedLayerId;
       prevTabRef.current = tab;
       setOpen(false);
@@ -240,7 +287,11 @@ export function ColorPanelProvider({
     [open, target, activate, update, release, close]
   );
 
-  return <ColorPanelContext.Provider value={ctx}>{children}</ColorPanelContext.Provider>;
+  return (
+    <ColorPanelContext.Provider value={ctx}>
+      {children}
+    </ColorPanelContext.Provider>
+  );
 }
 
 // ===========================================================================
@@ -290,7 +341,9 @@ export function ColorPanelDock() {
 
     const onMove = (ev: PointerEvent) => {
       const delta = startY - ev.clientY;
-      lastH = Math.round(Math.max(MIN_PANEL_HEIGHT, Math.min(max, startH + delta)));
+      lastH = Math.round(
+        Math.max(MIN_PANEL_HEIGHT, Math.min(max, startH + delta))
+      );
       panel.style.height = `${lastH}px`;
     };
 
@@ -318,7 +371,10 @@ export function ColorPanelDock() {
     const parent = panelRef.current?.parentElement;
     const max = parent ? parent.clientHeight - MIN_CONTENT_HEIGHT : 640;
     const next = Math.round(
-      Math.max(MIN_PANEL_HEIGHT, Math.min(max, cur + (e.key === "ArrowUp" ? 24 : -24)))
+      Math.max(
+        MIN_PANEL_HEIGHT,
+        Math.min(max, cur + (e.key === "ArrowUp" ? 24 : -24))
+      )
     );
     setHeight(next);
     localStorage.setItem(PANEL_HEIGHT_KEY, String(next));
@@ -366,7 +422,9 @@ export function ColorPanelDock() {
       {/* Header: Title is "Color Picker" */}
       <div className="flex shrink-0 items-center justify-between gap-2 px-4 pb-2 border-b border-border/40">
         <div className="flex items-center gap-1.5 min-w-0">
-          <span className="text-xs font-semibold text-foreground">Color Picker</span>
+          <span className="text-xs font-semibold text-foreground">
+            Color Picker
+          </span>
           {displayTarget?.label && (
             <span className="text-[11px] text-muted-foreground truncate font-normal">
               · {displayTarget.label}
@@ -472,12 +530,16 @@ function Swatch({
         className={cn(
           "flex size-full items-center justify-center rounded-md shadow-[inset_0_0_0_1px_rgba(0,0,0,0.12)] transition-shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background cursor-pointer",
           light && "shadow-[inset_0_0_0_1px_hsl(var(--border))]",
-          selected && "ring-2 ring-foreground ring-offset-1 ring-offset-background"
+          selected &&
+            "ring-2 ring-foreground ring-offset-1 ring-offset-background"
         )}
         style={{ backgroundColor: hex }}
       >
         {selected && (
-          <CheckIcon className={cn("size-3.5", light ? "text-black" : "text-white")} strokeWidth={3} />
+          <CheckIcon
+            className={cn("size-3.5", light ? "text-black" : "text-white")}
+            strokeWidth={3}
+          />
         )}
       </button>
       {onRemove && (
@@ -510,7 +572,10 @@ export function ColorPanelBody({
   className?: string;
 }) {
   const template = useImageEditorStore((s) => s.template);
-  const sampleData = useMemo(() => template.sample_data || {}, [template.sample_data]);
+  const sampleData = useMemo(
+    () => template.sample_data || {},
+    [template.sample_data]
+  );
 
   // Keep live value in state, initialized to prop and synced if external prop changes
   const [currentValue, setCurrentValue] = useState<string>(value);
@@ -520,7 +585,9 @@ export function ColorPanelBody({
 
   const resolvedHex = useResolvedHex(currentValue, placeholder);
   const dynamic = isDynamicColor(currentValue);
-  const dynamicMatch = dynamic ? currentValue.trim().match(DYNAMIC_COLOR_RE) : null;
+  const dynamicMatch = dynamic
+    ? currentValue.trim().match(DYNAMIC_COLOR_RE)
+    : null;
 
   // Local text input state (only while actively typing in the hex box)
   const [typedHex, setTypedHex] = useState<string | null>(null);
@@ -599,13 +666,21 @@ export function ColorPanelBody({
   const documentColors = useMemo(() => {
     const set = new Set<string>();
     const add = (c?: string) => {
-      if (c && typeof c === "string" && !c.includes("{{")) set.add(toHexColor(c));
+      if (c && typeof c === "string" && !c.includes("{{"))
+        set.add(toHexColor(c));
     };
     for (const l of (template.data?.layers || []) as Layer[]) {
       const a = l as any;
       [
-        l.color, l.fill_color, l.background_color, l.border_color, l.shadow_color,
-        l.overlay_color, l.stroke_color, a.badge_bg, a.badge_color,
+        l.color,
+        l.fill_color,
+        l.background_color,
+        l.border_color,
+        l.shadow_color,
+        l.overlay_color,
+        l.stroke_color,
+        a.badge_bg,
+        a.badge_color,
       ].forEach(add);
       l.gradient?.stops?.forEach((s) => add(s.color));
     }
@@ -652,7 +727,10 @@ export function ColorPanelBody({
       usedVarNames.add(varName.toLowerCase());
 
       if (url.includes("{{")) {
-        const r = resolveValue(url, { ...sampleData, _layers: template.data?.layers || [] });
+        const r = resolveValue(url, {
+          ...sampleData,
+          _layers: template.data?.layers || [],
+        });
         url = r ? String(r) : "";
       }
       if (!/^(https?:|data:)/.test(url)) url = DEFAULT_PLACEHOLDER_PHOTO;
@@ -751,7 +829,8 @@ export function ColorPanelBody({
     }
   };
 
-  const staticSelected = (hex: string) => !dynamic && toHexColor(hex) === resolvedHex;
+  const staticSelected = (hex: string) =>
+    !dynamic && toHexColor(hex) === resolvedHex;
   const rgb = hexToRgb(resolvedHex);
 
   return (
@@ -782,7 +861,11 @@ export function ColorPanelBody({
                   </SelectTrigger>
                   <SelectContent align="end" className="z-50">
                     {photos.map((p) => (
-                      <SelectItem key={p.key} value={p.key} className="text-xs cursor-pointer">
+                      <SelectItem
+                        key={p.key}
+                        value={p.key}
+                        className="text-xs cursor-pointer"
+                      >
                         <div className="flex items-center gap-2">
                           <img
                             src={p.url}
@@ -816,8 +899,10 @@ export function ColorPanelBody({
                   const token = `{{${activePhoto.varName}.${kind}}}`;
                   const active =
                     !!dynamicMatch &&
-                    (dynamicMatch[1].toLowerCase() === activePhoto.varName.toLowerCase() ||
-                      dynamicMatch[1].toLowerCase() === activePhoto.key.toLowerCase()) &&
+                    (dynamicMatch[1].toLowerCase() ===
+                      activePhoto.varName.toLowerCase() ||
+                      dynamicMatch[1].toLowerCase() ===
+                        activePhoto.key.toLowerCase()) &&
                     (DYNAMIC_KIND_LABELS[dynamicMatch[2]] || "") === label;
                   return (
                     <button
@@ -856,9 +941,15 @@ export function ColorPanelBody({
               </div>
 
               <p className="text-[11px] leading-snug text-muted-foreground">
-                Linked to <span className="font-mono text-foreground">{activePhoto.layerName}</span> (
-                <span className="font-mono text-muted-foreground">{activePhoto.varName}</span>).
-                Recalculates dynamically when generated.
+                Linked to{" "}
+                <span className="font-mono text-foreground">
+                  {activePhoto.layerName}
+                </span>{" "}
+                (
+                <span className="font-mono text-muted-foreground">
+                  {activePhoto.varName}
+                </span>
+                ). Recalculates dynamically when generated.
               </p>
             </div>
           </section>
@@ -992,7 +1083,9 @@ export function ColorPanelBody({
                       next[i] = n;
                       commit(rgbToHex(next[0], next[1], next[2]));
                     }}
-                    aria-label={ch === "R" ? "Red" : ch === "G" ? "Green" : "Blue"}
+                    aria-label={
+                      ch === "R" ? "Red" : ch === "G" ? "Green" : "Blue"
+                    }
                     className="h-8 pl-4 pr-0.5 text-xs tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
                   />
                 </label>

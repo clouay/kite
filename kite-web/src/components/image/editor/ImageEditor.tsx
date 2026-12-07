@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import ImageNav from "./ImageNav";
 import ImageMenu from "./ImageMenu";
 import ImageCanvas from "./ImageCanvas";
@@ -8,6 +8,7 @@ import { useImageTemplateUpdateMutation } from "@/lib/api/mutations";
 import { toast } from "sonner";
 import { useUnsavedChangesWarning } from "@/lib/hooks/exit";
 import UnsavedChangesDialog from "@/components/common/UnsavedChangesDialog";
+import { setPhotoColorsAppId } from "@/lib/image/photoColors";
 
 export default function ImageEditor() {
   const appId = useAppId();
@@ -15,14 +16,23 @@ export default function ImageEditor() {
   const selectedLayerId = useImageEditorStore((s) => s.selectedLayerId);
   const setSelectedLayerId = useImageEditorStore((s) => s.setSelectedLayerId);
   const hasUnsavedChanges = useImageEditorStore((s) => s.hasUnsavedChanges);
-  const setHasUnsavedChanges = useImageEditorStore((s) => s.setHasUnsavedChanges);
+  const setHasUnsavedChanges = useImageEditorStore(
+    (s) => s.setHasUnsavedChanges
+  );
   const [unsavedDialogOpen, setUnsavedDialogOpen] = useState(false);
 
   const updateMutation = useImageTemplateUpdateMutation(appId, template.id);
 
-  const handleSave = useCallback(async () => {
+  useEffect(() => {
+    setPhotoColorsAppId(appId);
+    return () => setPhotoColorsAppId(null);
+  }, [appId]);
+
+  // Resolves to whether the template was saved. apiRequest doesn't throw for
+  // API errors, so the response has to be checked.
+  const handleSave = useCallback(async (): Promise<boolean> => {
     try {
-      await updateMutation.mutateAsync({
+      const res = await updateMutation.mutateAsync({
         name: template.name,
         description: template.description,
         width: template.width,
@@ -31,10 +41,16 @@ export default function ImageEditor() {
         data: template.data,
         sample_data: template.sample_data,
       });
+      if (!res.success) {
+        toast.error(`Failed to save template: ${res.error.message}`);
+        return false;
+      }
       setHasUnsavedChanges(false);
       toast.success("Image template saved!");
+      return true;
     } catch (e: any) {
       toast.error(`Failed to save template: ${e.message || e}`);
+      return false;
     }
   }, [template, updateMutation, setHasUnsavedChanges]);
 
@@ -79,7 +95,7 @@ export default function ImageEditor() {
         open={unsavedDialogOpen}
         onOpenChange={setUnsavedDialogOpen}
         onSaveAndExit={async () => {
-          await handleSave();
+          if (!(await handleSave())) return;
           setUnsavedDialogOpen(false);
           doExit();
         }}

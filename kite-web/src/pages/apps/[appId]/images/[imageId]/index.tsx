@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useState } from "react";
 import Head from "next/head";
 import { useRouter } from "next/router";
 import { useImageTemplate } from "@/lib/hooks/api";
@@ -10,7 +10,7 @@ import { toast } from "sonner";
 export default function AppImageTemplatePage() {
   const router = useRouter();
   const replaceAll = useImageEditorStore((s) => s.replaceAll);
-  const loadedId = useRef<string | null>(null);
+  const [loadedId, setLoadedId] = useState<string | null>(null);
 
   const template = useImageTemplate((res) => {
     if (!res.success) {
@@ -30,13 +30,15 @@ export default function AppImageTemplatePage() {
   });
 
   useEffect(() => {
-    if (template && loadedId.current !== template.id) {
-      loadedId.current = template.id;
+    if (template && loadedId !== template.id) {
       replaceAll(template);
+      setLoadedId(template.id);
     }
-  }, [template, replaceAll]);
+  }, [template, loadedId, replaceAll]);
 
-  if (!template) {
+  // The store still holds the last opened template until replaceAll ran, the
+  // editor waits for it so it never shows or saves an old copy.
+  if (!template || loadedId !== template.id) {
     return (
       <div className="flex h-screen w-screen items-center justify-center p-8 bg-background">
         <div className="flex flex-col items-center space-y-4 max-w-sm w-full">

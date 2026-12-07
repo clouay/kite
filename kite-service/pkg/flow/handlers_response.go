@@ -44,10 +44,9 @@ func executeActionResponseCreate(n *CompiledFlowNode, ctx *FlowContext) error {
 	if err != nil {
 		return err
 	}
+	files := ctx.FilesForMessage(&data)
 	responseData := data.ToInteractionResponseData(opts)
-	if files := ctx.FilesForMessage(&data); len(files) > 0 {
-		responseData.Files = append(responseData.Files, files...)
-	}
+	responseData.Files = append(responseData.Files, files...)
 
 	hasCreatedResponse, err := ctx.Discord.HasCreatedInteractionResponse(ctx, interaction.ID)
 	if err != nil {
@@ -129,19 +128,17 @@ func executeActionResponseEdit(n *CompiledFlowNode, ctx *FlowContext) error {
 		}
 
 		if hasCreatedResponse {
+			files := ctx.FilesForMessage(&data)
 			editData := data.ToEditInteractionResponseData(opts)
-			if files := ctx.FilesForMessage(&data); len(files) > 0 {
-				editData.Files = append(editData.Files, files...)
-			}
+			editData.Files = append(editData.Files, files...)
 			msg, err = ctx.Discord.EditInteractionResponse(ctx, interaction.AppID, interaction.Token, editData)
 			if err != nil {
 				return err
 			}
 		} else {
+			files := ctx.FilesForMessage(&data)
 			responseData := data.ToInteractionResponseData(opts)
-			if files := ctx.FilesForMessage(&data); len(files) > 0 {
-				responseData.Files = append(responseData.Files, files...)
-			}
+			responseData.Files = append(responseData.Files, files...)
 			resp := api.InteractionResponse{
 				Type: api.UpdateMessage,
 				Data: &responseData,
@@ -162,10 +159,9 @@ func executeActionResponseEdit(n *CompiledFlowNode, ctx *FlowContext) error {
 			return err
 		}
 
+		files := ctx.FilesForMessage(&data)
 		editData := data.ToEditInteractionResponseData(opts)
-		if files := ctx.FilesForMessage(&data); len(files) > 0 {
-			editData.Files = append(editData.Files, files...)
-		}
+		editData.Files = append(editData.Files, files...)
 		msg, err = ctx.Discord.EditInteractionFollowup(
 			ctx,
 			interaction.AppID,

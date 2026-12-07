@@ -3,7 +3,10 @@ package flow
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
+	"sort"
+	"strings"
 	"time"
 
 	"github.com/diamondburned/arikawa/v3/discord"
@@ -218,20 +221,45 @@ func (c *FlowContext) saveResumePoint(rp ResumePoint) (*ResumePoint, error) {
 	return &s, nil
 }
 
+// AttachmentURIPrefix starts the URL of a file a block of the flow made, like
+// the image of a Generate Image block.
+const AttachmentURIPrefix = "attachment://"
 
-// FilesForMessage returns files to be attached to a Discord message.
-// Any attachments in FlowContextState are converted into sendpart.Files.
+// FilesForMessage returns the files of the flow that the message refers to
+// with attachment://name, like the image of a Generate Image block in an embed.
+// Only those are sent, so a file never shows up on messages that don't use it.
+// The URL is removed from the content, where Discord would show it as text,
+// the file is sent with the message instead. Call it before converting the
+// message, so the content change is sent.
 func (c *FlowContext) FilesForMessage(data *message.MessageData) []sendpart.File {
-	if len(c.FlowContextState.Attachments) == 0 {
+	if data == nil || len(c.FlowContextState.Attachments) == 0 {
 		return nil
 	}
 
+	raw, err := json.Marshal(data)
+	if err != nil {
+		return nil
+	}
+
+	names := make([]string, 0, len(c.FlowContextState.Attachments))
+	for name := range c.FlowContextState.Attachments {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+
 	var files []sendpart.File
-	for name, b := range c.FlowContextState.Attachments {
+	for _, name := range names {
+		uri := AttachmentURIPrefix + name
+		if !bytes.Contains(raw, []byte(uri)) {
+			continue
+		}
 		files = append(files, sendpart.File{
 			Name:   name,
-			Reader: bytes.NewReader(b),
+			Reader: bytes.NewReader(c.FlowContextState.Attachments[name]),
 		})
+		if strings.Contains(data.Content, uri) {
+			data.Content = strings.TrimSpace(strings.ReplaceAll(data.Content, uri, ""))
+		}
 	}
 	return files
 }

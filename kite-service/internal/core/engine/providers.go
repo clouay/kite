@@ -1062,6 +1062,10 @@ func NewImageTemplateProvider(appID string, imageTemplateStore store.ImageTempla
 func (p *ImageTemplateProvider) ImageTemplate(ctx context.Context, id string) (*image.ImageTemplateData, error) {
 	tmpl, err := p.imageTemplateStore.ImageTemplate(ctx, p.appID, id)
 	if err != nil {
+		// The block reports a template that doesn't exist to the user.
+		if errors.Is(err, store.ErrNotFound) {
+			return nil, nil
+		}
 		return nil, fmt.Errorf("failed to get image template: %w", err)
 	}
 

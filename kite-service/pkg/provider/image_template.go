@@ -7,6 +7,8 @@ import (
 )
 
 type ImageTemplateProvider interface {
+	// ImageTemplate returns nil without an error for templates that don't
+	// exist in the app.
 	ImageTemplate(ctx context.Context, id string) (*image.ImageTemplateData, error)
 }
 

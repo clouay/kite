@@ -20,7 +20,7 @@ export const imageGenerate: BlockDefinition = {
       name: "image_variables",
       schema: templated(
         z.string().optional(),
-        "Set the text, user details, and stats to display on this image."
+        'The values of the template as JSON, like {"username": "{{user.display_name}}"}. Kite placeholders in the template, like {{user.username}}, are filled in without being set here.'
       ).optional(),
     },
   ],
@@ -30,16 +30,10 @@ export const imageGenerate: BlockDefinition = {
         url: z
           .string()
           .describe(
-            "Image link ready to display in embeds, messages, or buttons"
+            "The image's attachment:// URL. Use it as the image of an embed or media gallery, or in the content of a message to attach it."
           ),
-        attachment: z
-          .string()
-          .describe(
-            "Direct attachment reference for your message"
-          ),
-        filename: z
-          .string()
-          .describe("Name of the attached image file"),
+        attachment: z.string().describe("The same as url"),
+        filename: z.string().describe("Name of the attached image file"),
         width: z.number().describe("Width of the image in pixels"),
         height: z.number().describe("Height of the image in pixels"),
       })

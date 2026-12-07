@@ -68,7 +68,9 @@ export function ColorInput({
   const rootRef = useRef<HTMLDivElement>(null);
 
   const resolvedHex = useResolvedHex(value, placeholder);
-  const dynamicMatch = isDynamicColor(value) ? value.trim().match(DYNAMIC_COLOR_RE) : null;
+  const dynamicMatch = isDynamicColor(value)
+    ? value.trim().match(DYNAMIC_COLOR_RE)
+    : null;
 
   // Local text input state (only while actively typing invalid/partial hex strings)
   const [typedText, setTypedText] = useState<string | null>(null);
@@ -99,7 +101,10 @@ export function ColorInput({
     // Scroll field into view inside the rail
     requestAnimationFrame(() =>
       requestAnimationFrame(() =>
-        rootRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" })
+        rootRef.current?.scrollIntoView({
+          block: "nearest",
+          behavior: "smooth",
+        })
       )
     );
   };
@@ -112,7 +117,8 @@ export function ColorInput({
       aria-expanded={docked ? isActive : fallbackOpen}
       className={cn(
         "relative h-9 w-9 shrink-0 rounded-md border border-input shadow-sm transition-[border-color,box-shadow] hover:border-foreground/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer",
-        isActive && "ring-2 ring-foreground ring-offset-2 ring-offset-background"
+        isActive &&
+          "ring-2 ring-foreground ring-offset-2 ring-offset-background"
       )}
       style={{ backgroundColor: resolvedHex }}
     >
@@ -139,7 +145,8 @@ export function ColorInput({
       >
         <Link2Icon className="size-3.5 shrink-0 text-muted-foreground" />
         <span className="truncate">
-          {dynamicMatch[1]} · {DYNAMIC_KIND_LABELS[dynamicMatch[2]] || dynamicMatch[2]}
+          {dynamicMatch[1]} ·{" "}
+          {DYNAMIC_KIND_LABELS[dynamicMatch[2]] || dynamicMatch[2]}
         </span>
       </button>
       <button
@@ -196,7 +203,11 @@ export function ColorInput({
           </span>
           {field}
         </div>
-        <Drawer open={fallbackOpen} onOpenChange={setFallbackOpen}>
+        <Drawer
+          open={fallbackOpen}
+          onOpenChange={setFallbackOpen}
+          shouldScaleBackground={false}
+        >
           <DrawerContent className="max-h-[85dvh] h-[85dvh] flex flex-col after:content-[''] after:absolute after:top-full after:left-0 after:right-0 after:h-96 after:bg-background">
             <div className="flex items-center justify-between px-4 py-3 border-b border-border/60 flex-none">
               <div className="flex items-center gap-1.5 min-w-0">
@@ -224,7 +235,11 @@ export function ColorInput({
               </DrawerClose>
             </div>
             <div className="flex-1 min-h-0 overflow-hidden flex flex-col pb-[env(safe-area-inset-bottom)]">
-              <ColorPanelBody value={value} placeholder={placeholder} onChange={onChange} />
+              <ColorPanelBody
+                value={value}
+                placeholder={placeholder}
+                onChange={onChange}
+              />
             </div>
           </DrawerContent>
         </Drawer>
@@ -247,7 +262,11 @@ export function ColorInput({
         onOpenAutoFocus={(e) => e.preventDefault()}
         className="flex w-[min(18rem,calc(100vw-1.5rem))] flex-col overflow-hidden p-0 pt-3 max-h-[min(34rem,var(--radix-popover-content-available-height))]"
       >
-        <ColorPanelBody value={value} placeholder={placeholder} onChange={onChange} />
+        <ColorPanelBody
+          value={value}
+          placeholder={placeholder}
+          onChange={onChange}
+        />
       </PopoverContent>
     </Popover>
   );

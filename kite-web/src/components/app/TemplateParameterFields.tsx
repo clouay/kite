@@ -4,6 +4,13 @@ import { useEffect, useState } from "react";
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
 import { Textarea } from "../ui/textarea";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "../ui/select";
 import ChannelSelect from "../common/ChannelSelect";
 import GuildSelect from "../common/GuildSelect";
 import RoleSelect from "../common/RoleSelect";
@@ -12,7 +19,10 @@ import RoleSelect from "../common/RoleSelect";
 export type ParameterField = Omit<FlowParameter, "value">;
 
 // Parameters that are picked from the server.
-const pickerTypes = ["channel", "role"];
+const pickerTypes = ["channel", "category", "role"];
+
+// Discord's type of a channel category.
+const categoryChannelTypes = [4];
 
 export function isPickedParameter(parameter: ParameterField) {
   return pickerTypes.includes(parameter.type);
@@ -153,6 +163,18 @@ export function ParameterInput({
           emptyText={emptyText}
         />
       );
+    case "category":
+      return (
+        <ChannelSelect
+          guildId={guildId}
+          types={categoryChannelTypes}
+          placeholder="Select category..."
+          searchPlaceholder="Search category..."
+          value={value || null}
+          onChange={(id) => onChange(id ?? "")}
+          emptyText={guildId ? "No category found." : emptyText}
+        />
+      );
     case "role":
       return (
         <RoleSelect
@@ -161,6 +183,18 @@ export function ParameterInput({
           onChange={(id) => onChange(id ?? "")}
           emptyText={emptyText}
         />
+      );
+    case "boolean":
+      return (
+        <Select value={value} onValueChange={onChange}>
+          <SelectTrigger id={id}>
+            <SelectValue placeholder="Yes or no" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="true">Yes</SelectItem>
+            <SelectItem value="false">No</SelectItem>
+          </SelectContent>
+        </Select>
       );
     case "textarea":
       return (

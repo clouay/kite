@@ -10,6 +10,7 @@ import (
 	"github.com/kitecloud/kite/kite-service/internal/api/handler"
 	commandhandler "github.com/kitecloud/kite/kite-service/internal/api/handler/command"
 	eventlistener "github.com/kitecloud/kite/kite-service/internal/api/handler/event_listener"
+	imagehandler "github.com/kitecloud/kite/kite-service/internal/api/handler/image"
 	messagehandler "github.com/kitecloud/kite/kite-service/internal/api/handler/message"
 	variablehandler "github.com/kitecloud/kite/kite-service/internal/api/handler/variable"
 	"github.com/kitecloud/kite/kite-service/internal/api/wire"
@@ -19,6 +20,7 @@ import (
 	"github.com/kitecloud/kite/kite-service/internal/store"
 	"github.com/kitecloud/kite/kite-service/internal/util"
 	"github.com/kitecloud/kite/kite-service/pkg/flow"
+	pkgimage "github.com/kitecloud/kite/kite-service/pkg/image"
 	"gopkg.in/guregu/null.v4"
 )
 
@@ -29,6 +31,7 @@ type BundleInstallHandler struct {
 	eventListenerStore   store.EventListenerStore
 	messageStore         store.MessageStore
 	variableStore        store.VariableStore
+	imageStore           store.ImageTemplateStore
 	userStore            store.UserStore
 	commandHandler       *commandhandler.CommandHandler
 	eventListenerHandler *eventlistener.EventListenerHandler
@@ -36,6 +39,7 @@ type BundleInstallHandler struct {
 	variableHandler      *variablehandler.VariableHandler
 	maxBundlesPerUser    int
 	notifier             *notify.Notifier
+	appStateManager      store.AppStateManager
 }
 
 func NewBundleInstallHandler(
@@ -52,6 +56,8 @@ func NewBundleInstallHandler(
 	variableHandler *variablehandler.VariableHandler,
 	maxBundlesPerUser int,
 	notifier *notify.Notifier,
+	appStateManager store.AppStateManager,
+	imageStore store.ImageTemplateStore,
 ) *BundleInstallHandler {
 	return &BundleInstallHandler{
 		bundleInstallStore:   bundleInstallStore,
@@ -60,6 +66,7 @@ func NewBundleInstallHandler(
 		eventListenerStore:   eventListenerStore,
 		messageStore:         messageStore,
 		variableStore:        variableStore,
+		imageStore:           imageStore,
 		userStore:            userStore,
 		commandHandler:       commandHandler,
 		eventListenerHandler: eventListenerHandler,
@@ -67,6 +74,7 @@ func NewBundleInstallHandler(
 		variableHandler:      variableHandler,
 		maxBundlesPerUser:    maxBundlesPerUser,
 		notifier:             notifier,
+		appStateManager:      appStateManager,
 	}
 }
 
@@ -166,6 +174,9 @@ func (h *BundleInstallHandler) HandleBundleInstallCreate(c *handler.Context, req
 	if err != nil {
 		return nil, err
 	}
+	if err := h.checkSharedParameters(c, req.Parameters, bundleParameterOf(b)); err != nil {
+		return nil, err
+	}
 	if err := sel.Customize(req.Messages); err != nil {
 		return nil, handler.ErrBadRequest("invalid_bundle_install", err.Error())
 	}
@@ -189,9 +200,16 @@ func (h *BundleInstallHandler) HandleBundleInstallCreate(c *handler.Context, req
 		}
 	}
 
-	created, items, err := h.prepareContents(c, sel, contents.bundleIDs(install), null.StringFrom(install.ID))
+	created, items, err := h.prepareContents(c, sel, contents.bundleIDs(install), null.StringFrom(install.ID), false)
 	if err != nil {
 		return nil, err
+	}
+	// Image templates come with the items that use them, one the user deleted
+	// is replaced by the new one.
+	for _, item := range items {
+		if item.Type == model.BundleInstallItemTypeImage {
+			kept = slices.DeleteFunc(kept, func(k model.BundleInstallItem) bool { return k.Key == item.Key })
+		}
 	}
 	install.Items = append(kept, items...)
 	install.Parameters = params
@@ -250,8 +268,9 @@ func (h *BundleInstallHandler) updateInstall(c *handler.Context, install *model.
 // prepareContents checks the selected items like an import and returns them
 // ready to be created, pointing at the messages and variables in ids and the
 // ones it adds. installID is null for imports, which aren't linked to the
-// bundle.
-func (h *BundleInstallHandler) prepareContents(c *handler.Context, sel *bundle.Selection, ids bundleIDs, installID null.String) (store.BundleInstallContents, []model.BundleInstallItem, error) {
+// bundle. keepIDs gives the items their keys as IDs, for restoring them to the
+// app they were exported from.
+func (h *BundleInstallHandler) prepareContents(c *handler.Context, sel *bundle.Selection, ids bundleIDs, installID null.String, keepIDs bool) (store.BundleInstallContents, []model.BundleInstallItem, error) {
 	commandReqs := make([]wire.CommandCreateRequest, len(sel.Commands))
 	for i, cmd := range sel.Commands {
 		commandReqs[i] = wire.CommandCreateRequest{FlowSource: cmd.FlowSource, Enabled: true}
@@ -303,11 +322,37 @@ func (h *BundleInstallHandler) prepareContents(c *handler.Context, sel *bundle.S
 		return store.BundleInstallContents{}, nil, err
 	}
 
+	images, imageKeys, err := h.prepareImages(c, sel.Images, ids)
+	if err != nil {
+		return store.BundleInstallContents{}, nil, err
+	}
+
+	if keepIDs {
+		for i, img := range images {
+			img.ID = imageKeys[i]
+		}
+		for i, command := range commands {
+			command.ID = sel.Commands[i].ID
+		}
+		for i, listener := range eventListeners {
+			listener.ID = sel.EventListeners[i].ID
+		}
+		for i, msg := range messages {
+			msg.ID = sel.Messages[i].ID
+		}
+		for i, variable := range variables {
+			variable.ID = sel.Variables[i].ID
+		}
+	}
+
 	for i, msg := range messages {
 		ids.messages[sel.Messages[i].ID] = msg.ID
 	}
 	for i, variable := range variables {
 		ids.variables[sel.Variables[i].ID] = variable.ID
+	}
+	for i, img := range images {
+		ids.images[imageKeys[i]] = img.ID
 	}
 
 	items := make([]model.BundleInstallItem, 0, len(commands)+len(eventListeners)+len(messages)+len(variables))
@@ -378,12 +423,82 @@ func (h *BundleInstallHandler) prepareContents(c *handler.Context, sel *bundle.S
 		})
 	}
 
+	for i, img := range images {
+		img.BundleInstallID = installID
+		items = append(items, model.BundleInstallItem{
+			Key:  imageKeys[i],
+			Type: model.BundleInstallItemTypeImage,
+			ID:   img.ID,
+		})
+	}
+
 	return store.BundleInstallContents{
 		Commands:       commands,
 		EventListeners: eventListeners,
 		Messages:       messages,
 		Variables:      variables,
+		Images:         images,
 	}, items, nil
+}
+
+// prepareImages returns the image templates of the selection the app doesn't
+// have yet, ready to be created, with their keys in the bundle.
+func (h *BundleInstallHandler) prepareImages(c *handler.Context, selected []bundle.SelectedImage, ids bundleIDs) ([]*model.ImageTemplate, []string, error) {
+	var images []*model.ImageTemplate
+	var keys []string
+	now := time.Now().UTC()
+	for _, img := range selected {
+		if _, ok := ids.images[img.ID]; ok {
+			continue
+		}
+		req := wire.ImageTemplateCreateRequest{
+			Name:        img.Name,
+			Description: img.Description,
+			Width:       img.Width,
+			Height:      img.Height,
+			Format:      img.Format,
+			Data:        img.Data,
+			SampleData:  img.SampleData,
+		}
+		if err := req.Validate(); err != nil {
+			return nil, nil, err
+		}
+		width, height := pkgimage.ClampDimensions(img.Width, img.Height)
+		format := "png"
+		if img.Format == "jpeg" || img.Format == "jpg" {
+			format = "jpeg"
+		}
+		var creatorID null.String
+		if c.Session != nil && c.Session.UserID != "" {
+			creatorID = null.StringFrom(c.Session.UserID)
+		}
+		images = append(images, &model.ImageTemplate{
+			ID:            util.UniqueID(),
+			AppID:         c.App.ID,
+			Name:          img.Name,
+			Description:   img.Description,
+			CreatorUserID: creatorID,
+			Width:         width,
+			Height:        height,
+			Format:        format,
+			Data:          img.Data,
+			SampleData:    img.SampleData,
+			CreatedAt:     now,
+			UpdatedAt:     now,
+		})
+		keys = append(keys, img.ID)
+	}
+
+	if len(images) > 0 && h.imageStore != nil {
+		count, err := h.imageStore.CountImageTemplatesByApp(c.Context(), c.App.ID)
+		if err != nil {
+			return nil, nil, fmt.Errorf("failed to count image templates: %w", err)
+		}
+		if count+len(images) > imagehandler.MaxImageTemplatesPerApp {
+			return nil, nil, handler.ErrBadRequest("resource_limit", fmt.Sprintf("maximum number of image templates (%d) reached", imagehandler.MaxImageTemplatesPerApp))
+		}
+	}
+	return images, keys, nil
 }
 
 // HandleBundleInstallUpdate updates the items of an install to the current
@@ -430,12 +545,17 @@ func (h *BundleInstallHandler) HandleBundleInstallUpdate(c *handler.Context, req
 		hash, ok := contents.hash(install.ID, item)
 		_, overwritten := overwrite[item.Key]
 		// Items that were removed from the bundle stay as they are, and so do
-		// variables, which only have a name.
-		if !ok || !b.HasItem(item.Key) || item.Type == model.BundleInstallItemTypeVariable || (hash != item.Hash && !overwritten) {
+		// variables, which only have a name, and image templates, which the
+		// user designs in the app.
+		if !ok || !b.HasItem(item.Key) || item.Type == model.BundleInstallItemTypeVariable || item.Type == model.BundleInstallItemTypeImage || (hash != item.Hash && !overwritten) {
 			continue
 		}
 		itemIndex[item.Key] = i
 		keys = append(keys, item.Key)
+	}
+
+	if err := h.checkSharedParameters(c, req.Parameters, bundleParameterOf(b)); err != nil {
+		return nil, err
 	}
 
 	sel, err := selectItems(b, keys, params, "invalid_bundle_install")
@@ -459,7 +579,7 @@ func (h *BundleInstallHandler) HandleBundleInstallUpdate(c *handler.Context, req
 			return nil, err
 		}
 		var createdItems []model.BundleInstallItem
-		if created, createdItems, err = h.prepareContents(c, used, ids, null.StringFrom(install.ID)); err != nil {
+		if created, createdItems, err = h.prepareContents(c, used, ids, null.StringFrom(install.ID), false); err != nil {
 			return nil, err
 		}
 		items = append(items, createdItems...)
@@ -610,8 +730,8 @@ func (h *BundleInstallHandler) HandleBundleInstallDelete(c *handler.Context) (*w
 	return &wire.BundleInstallDeleteResponse{}, nil
 }
 
-// usedByOthers returns the IDs of the message templates and variables that
-// flows the install didn't create use, also through the buttons of its
+// usedByOthers returns the IDs of the message templates, variables and image
+// templates that flows the install didn't create use, also through the buttons of its
 // messages they use.
 func usedByOthers(all store.BundleInstallContents, installID string) map[string]bool {
 	used := map[string]bool{}
@@ -620,7 +740,10 @@ func usedByOthers(all store.BundleInstallContents, installID string) map[string]
 			if id := node.Data.MessageTemplateID; id != "" {
 				used[id] = true
 			}
-			if id := node.Data.VariableID; id != "" {
+			if id := node.Data.ImageTemplateID; id != "" {
+				used[id] = true
+			}
+			for _, id := range node.Data.VariableIDs() {
 				used[id] = true
 			}
 		}
@@ -727,6 +850,11 @@ func (h *BundleInstallHandler) currentBundle(c *handler.Context, id string) (*bu
 	content, err := bundle.Parse(b.Content)
 	if err != nil {
 		return nil, err
+	}
+	// Only official bundles can say they run on the Kite bot, users' content
+	// could say anything.
+	if c.App.IsShared() && (b.OwnerUserID.Valid || !content.SharedBot) {
+		return nil, handler.ErrBadRequest("needs_own_bot", "This template needs a bot of its own, so it can't be added to an app on the Kite bot.")
 	}
 	content.Name = b.Name
 	content.Description = b.Description

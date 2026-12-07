@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"image"
 	"image/color"
 	"image/draw"
+	_ "image/gif"
 	"image/jpeg"
 	_ "image/png"
 	"io"
@@ -21,6 +23,7 @@ import (
 	"sync"
 	"time"
 
+	xdraw "golang.org/x/image/draw"
 	_ "golang.org/x/image/webp"
 
 	"github.com/fogleman/gg"
@@ -31,7 +34,16 @@ const (
 	maxImageDownloadBytes = 8 * 1024 * 1024 // 8 MB max remote image size
 	maxDecodedDimension   = 4096            // Max 4096x4096 decoded image
 	maxImageCacheEntries  = 40
-	DefaultPlaceholderPhoto = "https://cdn.discordapp.com/app-icons/1500112380464726106/dc6d484228e2e40291d539e809e392fe?size=1024"
+	// maxFetchesPerRender bounds the images one render downloads, a repeater
+	// with avatars counts one for each row.
+	maxFetchesPerRender = 40
+	maxParallelFetches  = 6
+	// renderFetchTimeout is how long one render may spend downloading images,
+	// it renders with what it has after that.
+	renderFetchTimeout = 10 * time.Second
+	// maxFontSize bounds text sizes, newFontFace caps them at the same size.
+	maxFontSize             = 400
+	DefaultPlaceholderPhoto = "https://cdn.discordapp.com/embed/avatars/0.png"
 )
 
 var (
@@ -224,9 +236,9 @@ func computeImageColors(img image.Image) (avgHex string, domHex string) {
 			bSum += uint64(b8)
 			count++
 
-			qr := (r8 / 32) * 32 + 16
-			qg := (g8 / 32) * 32 + 16
-			qb := (b8 / 32) * 32 + 16
+			qr := (r8/32)*32 + 16
+			qg := (g8/32)*32 + 16
+			qb := (b8/32)*32 + 16
 			key := fmt.Sprintf("%d,%d,%d", qr, qg, qb)
 			bucketCounts[key]++
 			bucketColors[key] = [3]uint8{qr, qg, qb}
@@ -280,7 +292,35 @@ func invertHexColor(hex string) string {
 	return fmt.Sprintf("#%02x%02x%02x", 255-uint8(r), 255-uint8(g), 255-uint8(b))
 }
 
-func calculateAndInjectPhotoColors(layers []Layer, vars map[string]any) {
+// photoColorRegex finds placeholders for the colors of an image layer, like
+// {{avatar.dominant}}, the colors are only worked out when a template has one.
+var photoColorRegex = regexp.MustCompile(`\{[^{}]*\.(average|dominant|color|inverse|inverted|average_inverse|dominant_inverse)\s*\}`)
+
+func usesPhotoColors(data *ImageData) bool {
+	raw, err := json.Marshal(data.Layers)
+	if err != nil {
+		return true
+	}
+	return photoColorRegex.Match(raw)
+}
+
+// imageLayerURLs returns the URL each image layer shows.
+func imageLayerURLs(layers []Layer, vars map[string]any) []string {
+	var urls []string
+	for _, layer := range layers {
+		if layer.Type != LayerTypeImage {
+			continue
+		}
+		imgURL := interpolateString(resolveLayerValue(layer, "image_url", layer.ImageURL, vars), vars)
+		if imgURL == "" {
+			imgURL = DefaultPlaceholderPhoto
+		}
+		urls = append(urls, imgURL)
+	}
+	return urls
+}
+
+func calculateAndInjectPhotoColors(f *imageFetcher, layers []Layer, vars map[string]any) {
 	if len(layers) == 0 || vars == nil {
 		return
 	}
@@ -299,9 +339,9 @@ func calculateAndInjectPhotoColors(layers []Layer, vars map[string]any) {
 			imgURL = DefaultPlaceholderPhoto
 		}
 
-		img := fetchOrDecodeImage(imgURL)
+		img := f.get(imgURL)
 		if img == nil {
-			img = fetchOrDecodeImage(DefaultPlaceholderPhoto)
+			img = f.get(DefaultPlaceholderPhoto)
 		}
 
 		avgHex, domHex := computeImageColors(img)
@@ -327,7 +367,8 @@ func calculateAndInjectPhotoColors(layers []Layer, vars map[string]any) {
 		}
 
 		// 2. Also inject for any key in vars that matches the resolved URL
-		for k, v := range vars {
+		for _, k := range orderedKeys(vars) {
+			v := vars[k]
 			if s, ok := v.(string); ok && (s == imgURL || s == imgSrc) {
 				cleanK := strings.Trim(k, "{} ")
 				inject(cleanK)
@@ -367,14 +408,18 @@ func calculateAndInjectPhotoColors(layers []Layer, vars map[string]any) {
 }
 
 // ExtractImageColors extracts dominant, average, inverse, and dominantInverse hex colors for an image URI.
-func ExtractImageColors(uri string) (dominant string, average string, inverse string, dominantInverse string) {
+func ExtractImageColors(ctx context.Context, uri string) (dominant string, average string, inverse string, dominantInverse string) {
+	ctx, cancel := context.WithTimeout(ctx, renderFetchTimeout)
+	defer cancel()
+	f := newImageFetcher(ctx)
+
 	uri = strings.TrimSpace(uri)
 	if uri == "" {
 		uri = DefaultPlaceholderPhoto
 	}
-	img := fetchOrDecodeImage(uri)
+	img := f.get(uri)
 	if img == nil {
-		img = fetchOrDecodeImage(DefaultPlaceholderPhoto)
+		img = f.get(DefaultPlaceholderPhoto)
 	}
 	avgHex, domHex := computeImageColors(img)
 	return domHex, avgHex, invertHexColor(avgHex), invertHexColor(domHex)
@@ -382,13 +427,26 @@ func ExtractImageColors(uri string) (dominant string, average string, inverse st
 
 // RenderImage renders the given ImageData to the requested format ("png" or "jpeg").
 func RenderImage(w, h int, format string, data *ImageData, vars map[string]any) ([]byte, string, error) {
+	return RenderImageContext(context.Background(), w, h, format, data, vars)
+}
+
+// RenderImageContext renders like RenderImage. Image downloads stop when ctx
+// ends or after renderFetchTimeout, the render goes on without those images.
+func RenderImageContext(ctx context.Context, w, h int, format string, data *ImageData, vars map[string]any) ([]byte, string, error) {
 	w, h = ClampDimensions(w, h)
 	if vars == nil {
 		vars = make(map[string]any)
 	}
 
+	fetchCtx, cancel := context.WithTimeout(ctx, renderFetchTimeout)
+	defer cancel()
+	f := newImageFetcher(fetchCtx)
+
 	if data != nil {
-		calculateAndInjectPhotoColors(data.Layers, vars)
+		f.prefetch(imageLayerURLs(data.Layers, vars))
+		if usesPhotoColors(data) {
+			calculateAndInjectPhotoColors(f, data.Layers, vars)
+		}
 	}
 
 	dc := gg.NewContext(w, h)
@@ -420,7 +478,7 @@ func RenderImage(w, h int, format string, data *ImageData, vars map[string]any) 
 			if !evalShowIf(layer.ShowIf, vars) {
 				continue
 			}
-			renderLayerPNG(dc, layer, vars, 0, 0, i)
+			renderLayerPNG(f, dc, layer, vars, 0, 0, i)
 		}
 	}
 
@@ -587,7 +645,27 @@ func drawShapePath(dc *gg.Context, x, y, w, h, borderRadius float64, shapeType s
 	}
 }
 
-// boxBlurImage applies a fast 2-pass separable box blur to an image.
+// scaleDownToCover shrinks img to the smallest size that still covers w x h,
+// images that are already small enough are returned as they are.
+func scaleDownToCover(img image.Image, w, h float64) image.Image {
+	b := img.Bounds()
+	srcW, srcH := float64(b.Dx()), float64(b.Dy())
+	if srcW <= 0 || srcH <= 0 || w <= 0 || h <= 0 {
+		return img
+	}
+	scale := math.Max(w/srcW, h/srcH)
+	if scale >= 0.8 {
+		return img
+	}
+	dstW := int(math.Ceil(srcW * scale))
+	dstH := int(math.Ceil(srcH * scale))
+	dst := image.NewNRGBA(image.Rect(0, 0, dstW, dstH))
+	xdraw.ApproxBiLinear.Scale(dst, dst.Bounds(), img, b, xdraw.Src, nil)
+	return dst
+}
+
+// boxBlurImage applies a 2-pass separable box blur to an image. Each pass keeps
+// a running sum over the window, so the cost doesn't grow with the radius.
 func boxBlurImage(src image.Image, radius int) *image.NRGBA {
 	b := src.Bounds()
 	w, h := b.Dx(), b.Dy()
@@ -601,58 +679,45 @@ func boxBlurImage(src image.Image, radius int) *image.NRGBA {
 	}
 	tmp := image.NewNRGBA(image.Rect(0, 0, w, h))
 	for pass := 0; pass < 2; pass++ {
-		// Horizontal pass
-		for y := 0; y < h; y++ {
-			for x := 0; x < w; x++ {
-				var rSum, gSum, bSum, aSum, count int
-				for k := -radius; k <= radius; k++ {
-					nx := x + k
-					if nx < 0 {
-						nx = 0
-					} else if nx >= w {
-						nx = w - 1
-					}
-					idx := y*dst.Stride + nx*4
-					rSum += int(dst.Pix[idx])
-					gSum += int(dst.Pix[idx+1])
-					bSum += int(dst.Pix[idx+2])
-					aSum += int(dst.Pix[idx+3])
-					count++
-				}
-				outIdx := y*tmp.Stride + x*4
-				tmp.Pix[outIdx] = uint8(rSum / count)
-				tmp.Pix[outIdx+1] = uint8(gSum / count)
-				tmp.Pix[outIdx+2] = uint8(bSum / count)
-				tmp.Pix[outIdx+3] = uint8(aSum / count)
+		boxBlurLine(dst.Pix, tmp.Pix, h, w, dst.Stride, 4, radius)
+		boxBlurLine(tmp.Pix, dst.Pix, w, h, 4, dst.Stride, radius)
+	}
+	return dst
+}
+
+// boxBlurLine blurs lines lines of n pixels each from src into dst. lineStep
+// is the byte offset between lines and pixelStep between pixels in a line, so
+// the same code does rows and columns. Pixels past the edge repeat the edge.
+func boxBlurLine(src, dst []uint8, lines, n, lineStep, pixelStep, radius int) {
+	count := 2*radius + 1
+	for l := 0; l < lines; l++ {
+		base := l * lineStep
+		at := func(i int) int {
+			if i < 0 {
+				i = 0
+			} else if i >= n {
+				i = n - 1
+			}
+			return base + i*pixelStep
+		}
+		var sum [4]int
+		for k := -radius; k <= radius; k++ {
+			idx := at(k)
+			for c := 0; c < 4; c++ {
+				sum[c] += int(src[idx+c])
 			}
 		}
-		// Vertical pass
-		for y := 0; y < h; y++ {
-			for x := 0; x < w; x++ {
-				var rSum, gSum, bSum, aSum, count int
-				for k := -radius; k <= radius; k++ {
-					ny := y + k
-					if ny < 0 {
-						ny = 0
-					} else if ny >= h {
-						ny = h - 1
-					}
-					idx := ny*tmp.Stride + x*4
-					rSum += int(tmp.Pix[idx])
-					gSum += int(tmp.Pix[idx+1])
-					bSum += int(tmp.Pix[idx+2])
-					aSum += int(tmp.Pix[idx+3])
-					count++
-				}
-				outIdx := y*dst.Stride + x*4
-				dst.Pix[outIdx] = uint8(rSum / count)
-				dst.Pix[outIdx+1] = uint8(gSum / count)
-				dst.Pix[outIdx+2] = uint8(bSum / count)
-				dst.Pix[outIdx+3] = uint8(aSum / count)
+		for i := 0; i < n; i++ {
+			out := base + i*pixelStep
+			for c := 0; c < 4; c++ {
+				dst[out+c] = uint8(sum[c] / count)
+			}
+			add, remove := at(i+radius+1), at(i-radius)
+			for c := 0; c < 4; c++ {
+				sum[c] += int(src[add+c]) - int(src[remove+c])
 			}
 		}
 	}
-	return dst
 }
 
 // makeSilhouette extracts the alpha mask of an image and tints all non-transparent pixels with the given color.
@@ -687,7 +752,7 @@ func makeSilhouette(src image.Image, tint color.Color) *image.NRGBA {
 	return dst
 }
 
-func renderLayerPNG(dc *gg.Context, layer Layer, vars map[string]any, offsetX, offsetY float64, idx int) {
+func renderLayerPNG(f *imageFetcher, dc *gg.Context, layer Layer, vars map[string]any, offsetX, offsetY float64, idx int) {
 	opacity := layer.Opacity
 	if opacity <= 0 {
 		opacity = 1.0
@@ -803,37 +868,54 @@ func renderLayerPNG(dc *gg.Context, layer Layer, vars map[string]any, offsetX, o
 		if fontSize <= 0 {
 			fontSize = 16
 		}
+		if fontSize > maxFontSize {
+			fontSize = maxFontSize
+		}
 		isBold := strings.EqualFold(layer.FontWeight, "bold") || layer.FontWeight == "600" || layer.FontWeight == "700" || layer.FontWeight == "800" || layer.FontWeight == "900" || strings.Contains(strings.ToLower(layer.FontFamily), "impact")
 		isItalic := strings.EqualFold(layer.FontStyle, "italic")
 		face := newFontFace(layer.FontFamily, isBold, isItalic, fontSize)
 		dc.SetFontFace(face)
 
-		// Dynamic Auto-Fit: shrink font size until text fits within layer.Width
-		if layer.AutoFit && layer.Width > 10 {
-			for fontSize > 8 {
-				tw := measureTextWidth(face, text)
-				if tw <= layer.Width {
-					break
+		// Dynamic Auto-Fit: the largest size from 8 up that fits layer.Width,
+		// found by halving the range instead of trying every size.
+		if layer.AutoFit && layer.Width > 10 && fontSize > 8 && measureTextWidth(face, text) > layer.Width {
+			lo, hi := 8.0, math.Ceil(fontSize)-1
+			best := lo
+			for lo <= hi {
+				mid := math.Floor((lo + hi) / 2)
+				if measureTextWidth(newFontFace(layer.FontFamily, isBold, isItalic, mid), text) <= layer.Width {
+					best = mid
+					lo = mid + 1
+				} else {
+					hi = mid - 1
 				}
-				fontSize -= 1.0
-				face = newFontFace(layer.FontFamily, isBold, isItalic, fontSize)
-				dc.SetFontFace(face)
 			}
+			fontSize = best
+			face = newFontFace(layer.FontFamily, isBold, isItalic, fontSize)
+			dc.SetFontFace(face)
 		}
 
 		// Truncate with ellipsis if enabled
 		if layer.Truncate && layer.Width > 10 {
 			tw := measureTextWidth(face, text)
 			if tw > layer.Width {
+				// The longest start of the text that fits with the ellipsis,
+				// found by halving the range instead of trying every length.
 				runes := []rune(text)
-				for len(runes) > 1 {
-					runes = runes[:len(runes)-1]
-					candidate := string(runes) + "…"
-					cw := measureTextWidth(face, candidate)
-					if cw <= layer.Width {
-						text = candidate
-						break
+				lo, hi := 1, len(runes)-1
+				best := ""
+				for lo <= hi {
+					mid := (lo + hi) / 2
+					candidate := string(runes[:mid]) + "…"
+					if measureTextWidth(face, candidate) <= layer.Width {
+						best = candidate
+						lo = mid + 1
+					} else {
+						hi = mid - 1
 					}
+				}
+				if best != "" {
+					text = best
 				}
 			}
 		}
@@ -906,14 +988,16 @@ func renderLayerPNG(dc *gg.Context, layer Layer, vars map[string]any, offsetX, o
 		imgURL := interpolateString(imgSrc, vars)
 		var img image.Image
 		if imgURL != "" {
-			img = fetchOrDecodeImage(imgURL)
+			img = f.get(imgURL)
 		}
 		if img == nil {
-			img = fetchOrDecodeImage(DefaultPlaceholderPhoto)
+			img = f.get(DefaultPlaceholderPhoto)
 		}
 
 		if img != nil && layer.Blur > 0 {
-			img = boxBlurImage(img, int(math.Round(layer.Blur)))
+			// Blur at the size the image is drawn at, which is cheaper for big
+			// images and matches the editor, where the blur is in canvas pixels.
+			img = boxBlurImage(scaleDownToCover(img, layer.Width, layer.Height), int(math.Round(layer.Blur)))
 		}
 
 		maskShape := strings.ToLower(layer.Mask)
@@ -1071,7 +1155,7 @@ func renderLayerPNG(dc *gg.Context, layer Layer, vars map[string]any, offsetX, o
 		if layer.AvatarDecoration != "" {
 			decorURL := interpolateString(layer.AvatarDecoration, vars)
 			if decorURL != "" {
-				decorImg := fetchOrDecodeImage(decorURL)
+				decorImg := f.get(decorURL)
 				if decorImg != nil {
 					srcB := decorImg.Bounds()
 					sW := float64(srcB.Dx())
@@ -1419,7 +1503,7 @@ func renderLayerPNG(dc *gg.Context, layer Layer, vars map[string]any, offsetX, o
 						avatarURL = fmt.Sprint(itemVars[tpl.AvatarField])
 					}
 					if avatarURL != "" && avatarURL != "<nil>" {
-						avImg := fetchOrDecodeImage(avatarURL)
+						avImg := f.get(avatarURL)
 						if avImg != nil {
 							avSize := 28.0
 							avY := curY + (itemH-avSize)/2
@@ -1497,11 +1581,77 @@ func decodeSafeImage(data []byte) image.Image {
 	return img
 }
 
+// imageFetcher loads the images of one render. It remembers every image it
+// loaded, failed ones too, so a URL is fetched at most once per render, and it
+// stops fetching when the render's context ends or it used up its fetches.
+type imageFetcher struct {
+	ctx       context.Context
+	mu        sync.Mutex
+	loaded    map[string]image.Image
+	remaining int
+}
+
+func newImageFetcher(ctx context.Context) *imageFetcher {
+	return &imageFetcher{
+		ctx:       ctx,
+		loaded:    make(map[string]image.Image),
+		remaining: maxFetchesPerRender,
+	}
+}
+
+// fetchOrDecodeImage loads one image outside of a render.
 func fetchOrDecodeImage(uri string) image.Image {
+	return newImageFetcher(context.Background()).get(uri)
+}
+
+// prefetch loads the images in parallel, so a render with several images
+// waits for the slowest one instead of all of them one after another.
+func (f *imageFetcher) prefetch(uris []string) {
+	sem := make(chan struct{}, maxParallelFetches)
+	var wg sync.WaitGroup
+	seen := make(map[string]bool, len(uris))
+	for _, uri := range uris {
+		uri = strings.TrimSpace(uri)
+		if uri == "" || seen[uri] {
+			continue
+		}
+		seen[uri] = true
+		wg.Add(1)
+		sem <- struct{}{}
+		go func() {
+			defer wg.Done()
+			defer func() { <-sem }()
+			f.get(uri)
+		}()
+	}
+	wg.Wait()
+}
+
+func (f *imageFetcher) get(uri string) image.Image {
 	uri = strings.TrimSpace(uri)
+	if uri == "" {
+		return nil
+	}
+
+	f.mu.Lock()
+	if img, ok := f.loaded[uri]; ok {
+		f.mu.Unlock()
+		return img
+	}
+	f.mu.Unlock()
+
+	img := f.load(uri)
+
+	f.mu.Lock()
+	f.loaded[uri] = img
+	f.mu.Unlock()
+	return img
+}
+
+func (f *imageFetcher) load(uri string) image.Image {
 	if strings.HasPrefix(uri, "data:image/") {
 		commaIdx := strings.Index(uri, ",")
-		if commaIdx == -1 {
+		if commaIdx == -1 || commaIdx+1+base64.StdEncoding.EncodedLen(maxImageDownloadBytes) < len(uri) {
 			return nil
 		}
 		raw, err := base64.StdEncoding.DecodeString(uri[commaIdx+1:])
@@ -1511,52 +1661,63 @@ func fetchOrDecodeImage(uri string) image.Image {
 		return decodeSafeImage(raw)
 	}
 
-	if strings.HasPrefix(uri, "http://") || strings.HasPrefix(uri, "https://") {
-		imgCacheLock.RLock()
-		cached, ok := imgCache[uri]
-		imgCacheLock.RUnlock()
-		if ok {
-			return cached
-		}
-
-		req, err := http.NewRequest("GET", uri, nil)
-		if err != nil {
-			return nil
-		}
-		req.Header.Set("User-Agent", "KiteImageRenderer/1.0")
-		req.Header.Set("Accept", "image/webp,image/png,image/jpeg,image/*;q=0.8")
-
-		resp, err := httpClient.Do(req)
-		if err != nil {
-			return nil
-		}
-		defer resp.Body.Close()
-		if resp.StatusCode != http.StatusOK {
-			return nil
-		}
-		bodyBytes, err := io.ReadAll(io.LimitReader(resp.Body, maxImageDownloadBytes+1))
-		if err != nil || len(bodyBytes) > maxImageDownloadBytes {
-			return nil
-		}
-		img := decodeSafeImage(bodyBytes)
-		if img == nil {
-			return nil
-		}
-
-		b := img.Bounds()
-		if b.Dx() <= 1024 && b.Dy() <= 1024 {
-			imgCacheLock.Lock()
-			if len(imgCache) >= maxImageCacheEntries {
-				imgCache = make(map[string]image.Image)
-			}
-			imgCache[uri] = img
-			imgCacheLock.Unlock()
-		}
-
-		return img
+	if !strings.HasPrefix(uri, "http://") && !strings.HasPrefix(uri, "https://") {
+		return nil
 	}
 
-	return nil
+	imgCacheLock.RLock()
+	cached, ok := imgCache[uri]
+	imgCacheLock.RUnlock()
+	if ok {
+		return cached
+	}
+
+	if f.ctx.Err() != nil {
+		return nil
+	}
+	f.mu.Lock()
+	if f.remaining <= 0 {
+		f.mu.Unlock()
+		return nil
+	}
+	f.remaining--
+	f.mu.Unlock()
+
+	req, err := http.NewRequestWithContext(f.ctx, "GET", uri, nil)
+	if err != nil {
+		return nil
+	}
+	req.Header.Set("User-Agent", "KiteImageRenderer/1.0")
+	req.Header.Set("Accept", "image/webp,image/png,image/jpeg,image/gif,image/*;q=0.8")
+
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		return nil
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil
+	}
+	bodyBytes, err := io.ReadAll(io.LimitReader(resp.Body, maxImageDownloadBytes+1))
+	if err != nil || len(bodyBytes) > maxImageDownloadBytes {
+		return nil
+	}
+	img := decodeSafeImage(bodyBytes)
+	if img == nil {
+		return nil
+	}
+
+	b := img.Bounds()
+	if b.Dx() <= 1024 && b.Dy() <= 1024 {
+		imgCacheLock.Lock()
+		if len(imgCache) >= maxImageCacheEntries {
+			imgCache = make(map[string]image.Image)
+		}
+		imgCache[uri] = img
+		imgCacheLock.Unlock()
+	}
+
+	return img
 }
 
 func parseColor(s string, opacity float64) color.Color {

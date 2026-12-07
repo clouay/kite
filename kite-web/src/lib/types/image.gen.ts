@@ -3,6 +3,9 @@
 //////////
 // source: data.go
 
+export const MaxCanvasDimension = 2560;
+export const MinCanvasDimension = 16;
+export const MaxLayers = 60;
 export type ImageFormat = string;
 export const ImageFormatPNG: ImageFormat = "png";
 export const ImageFormatWebP: ImageFormat = "webp";
@@ -103,14 +106,15 @@ export interface Layer {
 }
 export interface ImageData {
   version?: number /* int */;
-  border_radius?: number /* float */;
+  border_radius?: number /* float64 */;
   layers: Layer[];
 }
 export interface ImageTemplateData {
   width: number /* int */;
   height: number /* int */;
+  format?: string;
   data: ImageData;
-  sample_data?: Record<string, any>;
+  sample_data?: { [key: string]: any};
 }
 
 //////////
@@ -122,3 +126,8 @@ export interface RenderResult {
   Width: number /* int */;
   Height: number /* int */;
 }
+
+//////////
+// source: render_png.go
+
+export const DefaultPlaceholderPhoto = "https://cdn.discordapp.com/embed/avatars/0.png";

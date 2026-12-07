@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"time"
+	"fmt"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -57,6 +57,15 @@ func (c *Client) ImageTemplate(ctx context.Context, appID string, id string) (*m
 }
 
 func (c *Client) CreateImageTemplate(ctx context.Context, template *model.ImageTemplate) (*model.ImageTemplate, error) {
+	return c.createImageTemplateWithTx(ctx, nil, template)
+}
+
+func (c *Client) createImageTemplateWithTx(ctx context.Context, tx pgx.Tx, template *model.ImageTemplate) (*model.ImageTemplate, error) {
+	q := c.Q
+	if tx != nil {
+		q = c.Q.WithTx(tx)
+	}
+
 	dataRaw, err := json.Marshal(template.Data)
 	if err != nil {
 		return nil, err
@@ -67,20 +76,20 @@ func (c *Client) CreateImageTemplate(ctx context.Context, template *model.ImageT
 		return nil, err
 	}
 
-	now := time.Now()
-	row, err := c.Q.CreateImageTemplate(ctx, pgmodel.CreateImageTemplateParams{
-		ID:            template.ID,
-		AppID:         template.AppID,
-		Name:          template.Name,
-		Description:   pgtype.Text{String: template.Description.String, Valid: template.Description.Valid},
-		CreatorUserID: pgtype.Text{String: template.CreatorUserID.String, Valid: template.CreatorUserID.Valid},
-		Width:         int32(template.Width),
-		Height:        int32(template.Height),
-		Format:        template.Format,
-		Data:          dataRaw,
-		SampleData:    sampleRaw,
-		CreatedAt:     pgtype.Timestamp{Time: now, Valid: true},
-		UpdatedAt:     pgtype.Timestamp{Time: now, Valid: true},
+	row, err := q.CreateImageTemplate(ctx, pgmodel.CreateImageTemplateParams{
+		ID:              template.ID,
+		AppID:           template.AppID,
+		Name:            template.Name,
+		Description:     pgtype.Text{String: template.Description.String, Valid: template.Description.Valid},
+		CreatorUserID:   pgtype.Text{String: template.CreatorUserID.String, Valid: template.CreatorUserID.Valid},
+		BundleInstallID: pgtype.Text{String: template.BundleInstallID.String, Valid: template.BundleInstallID.Valid},
+		Width:           int32(template.Width),
+		Height:          int32(template.Height),
+		Format:          template.Format,
+		Data:            dataRaw,
+		SampleData:      sampleRaw,
+		CreatedAt:       pgtype.Timestamp{Time: template.CreatedAt.UTC(), Valid: true},
+		UpdatedAt:       pgtype.Timestamp{Time: template.UpdatedAt.UTC(), Valid: true},
 	})
 	if err != nil {
 		return nil, err
@@ -100,7 +109,6 @@ func (c *Client) UpdateImageTemplate(ctx context.Context, template *model.ImageT
 		return nil, err
 	}
 
-	now := time.Now()
 	row, err := c.Q.UpdateImageTemplate(ctx, pgmodel.UpdateImageTemplateParams{
 		ID:          template.ID,
 		AppID:       template.AppID,
@@ -111,7 +119,7 @@ func (c *Client) UpdateImageTemplate(ctx context.Context, template *model.ImageT
 		Format:      template.Format,
 		Data:        dataRaw,
 		SampleData:  sampleRaw,
-		UpdatedAt:   pgtype.Timestamp{Time: now, Valid: true},
+		UpdatedAt:   pgtype.Timestamp{Time: template.UpdatedAt.UTC(), Valid: true},
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -124,7 +132,14 @@ func (c *Client) UpdateImageTemplate(ctx context.Context, template *model.ImageT
 }
 
 func (c *Client) DeleteImageTemplate(ctx context.Context, appID string, id string) error {
-	_, err := c.Q.DeleteImageTemplate(ctx, pgmodel.DeleteImageTemplateParams{
+	tx, err := c.DB.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("failed to begin transaction: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	q := c.Q.WithTx(tx)
+	row, err := q.DeleteImageTemplate(ctx, pgmodel.DeleteImageTemplateParams{
 		ID:    id,
 		AppID: appID,
 	})
@@ -134,7 +149,12 @@ func (c *Client) DeleteImageTemplate(ctx context.Context, appID string, id strin
 		}
 		return err
 	}
-	return nil
+	// A template counts as removed once the app has nothing left of it.
+	if err := deleteEmptyBundleInstall(ctx, q, row.BundleInstallID); err != nil {
+		return err
+	}
+
+	return tx.Commit(ctx)
 }
 
 func rowToImageTemplate(row pgmodel.ImageTemplate) (*model.ImageTemplate, error) {
@@ -155,17 +175,18 @@ func rowToImageTemplate(row pgmodel.ImageTemplate) (*model.ImageTemplate, error)
 	}
 
 	return &model.ImageTemplate{
-		ID:            row.ID,
-		AppID:         row.AppID,
-		Name:          row.Name,
-		Description:   null.NewString(row.Description.String, row.Description.Valid),
-		CreatorUserID: null.NewString(row.CreatorUserID.String, row.CreatorUserID.Valid),
-		Width:         int(row.Width),
-		Height:        int(row.Height),
-		Format:        row.Format,
-		Data:          data,
-		SampleData:    sampleData,
-		CreatedAt:     row.CreatedAt.Time,
-		UpdatedAt:     row.UpdatedAt.Time,
+		ID:              row.ID,
+		AppID:           row.AppID,
+		Name:            row.Name,
+		Description:     null.NewString(row.Description.String, row.Description.Valid),
+		CreatorUserID:   null.NewString(row.CreatorUserID.String, row.CreatorUserID.Valid),
+		BundleInstallID: null.NewString(row.BundleInstallID.String, row.BundleInstallID.Valid),
+		Width:           int(row.Width),
+		Height:          int(row.Height),
+		Format:          row.Format,
+		Data:            data,
+		SampleData:      sampleData,
+		CreatedAt:       row.CreatedAt.Time,
+		UpdatedAt:       row.UpdatedAt.Time,
 	}, nil
 }

@@ -258,16 +258,16 @@ export default function ImageCreateDialog({
                       {groups.map((group) => (
                         <SelectGroup key={group}>
                           <SelectLabel>{group}</SelectLabel>
-                          {AVAILABLE_LAYOUTS.filter((l) => l.group === group).map(
-                            (l) => (
-                              <SelectItem key={l.id} value={l.id}>
-                                <span>{l.label}</span>
-                                <span className="text-muted-foreground font-mono ml-2 text-xs">
-                                  ({l.width} × {l.height})
-                                </span>
-                              </SelectItem>
-                            )
-                          )}
+                          {AVAILABLE_LAYOUTS.filter(
+                            (l) => l.group === group
+                          ).map((l) => (
+                            <SelectItem key={l.id} value={l.id}>
+                              <span>{l.label}</span>
+                              <span className="text-muted-foreground font-mono ml-2 text-xs">
+                                ({l.width} × {l.height})
+                              </span>
+                            </SelectItem>
+                          ))}
                         </SelectGroup>
                       ))}
                     </SelectContent>

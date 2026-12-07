@@ -14,6 +14,7 @@ INSERT INTO image_templates (
     name,
     description,
     creator_user_id,
+    bundle_install_id,
     width,
     height,
     format,
@@ -22,7 +23,7 @@ INSERT INTO image_templates (
     created_at,
     updated_at
 ) VALUES (
-    $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12
+    $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13
 ) RETURNING *;
 
 -- name: UpdateImageTemplate :one
@@ -39,3 +40,6 @@ WHERE id = $1 AND app_id = $2 RETURNING *;
 
 -- name: DeleteImageTemplate :one
 DELETE FROM image_templates WHERE id = $1 AND app_id = $2 RETURNING *;
+
+-- name: DeleteImageTemplatesByBundleInstall :exec
+DELETE FROM image_templates WHERE bundle_install_id = @bundle_install_id AND NOT (id = ANY(@keep_ids::TEXT[]));

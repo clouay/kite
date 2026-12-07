@@ -12,13 +12,16 @@ describe("interpolate & dynamic photo color resolution", () => {
       dominantInverse: "#00aef0",
       palette: ["#f26522", "#e65100"],
     });
-    (photoColorCache as Map<string, any>).set("https://example.com/avatar.jpg", {
-      dominant: "#b88a64",
-      average: "#967253",
-      inverse: "#6a93b8",
-      dominantInverse: "#6a93b8",
-      palette: ["#b88a64", "#967253"],
-    });
+    (photoColorCache as Map<string, any>).set(
+      "https://example.com/avatar.jpg",
+      {
+        dominant: "#b88a64",
+        average: "#967253",
+        inverse: "#6a93b8",
+        dominantInverse: "#6a93b8",
+        palette: ["#b88a64", "#967253"],
+      }
+    );
   });
 
   const layers = [
@@ -80,8 +83,11 @@ describe("interpolate & dynamic photo color resolution", () => {
   });
 
   it("interpolates full gradient strings with dynamic tokens", () => {
-    const templateStr = "linear-gradient(90deg, #000000 0%, {{image_avatar_2.dominant}} 100%)";
+    const templateStr =
+      "linear-gradient(90deg, #000000 0%, {{image_avatar_2.dominant}} 100%)";
     const interpolated = interpolateTemplate(templateStr, context);
-    expect(interpolated).toBe("linear-gradient(90deg, #000000 0%, #b88a64 100%)");
+    expect(interpolated).toBe(
+      "linear-gradient(90deg, #000000 0%, #b88a64 100%)"
+    );
   });
 });

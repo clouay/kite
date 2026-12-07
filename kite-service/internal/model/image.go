@@ -13,11 +13,13 @@ type ImageTemplate struct {
 	Name          string
 	Description   null.String
 	CreatorUserID null.String
-	Width         int
-	Height        int
-	Format        string
-	Data          image.ImageData
-	SampleData    map[string]any
-	CreatedAt     time.Time
-	UpdatedAt     time.Time
+	// BundleInstallID is the install of a template that added it, if any.
+	BundleInstallID null.String
+	Width           int
+	Height          int
+	Format          string
+	Data            image.ImageData
+	SampleData      map[string]any
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
 }

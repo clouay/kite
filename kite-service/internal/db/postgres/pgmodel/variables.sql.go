@@ -392,6 +392,149 @@ func (q *Queries) GetVariablesByAppWithoutTotals(ctx context.Context, appID stri
 	return items, nil
 }
 
+const insertOrLockVariableValue = `-- name: InsertOrLockVariableValue :one
+INSERT INTO variable_values (
+    variable_id,
+    scope,
+    value,
+    created_at,
+    updated_at
+)
+SELECT
+    variables.id,
+    $1::text,
+    $2::jsonb,
+    $3::timestamp,
+    $4::timestamp
+FROM variables
+WHERE variables.id = $5 AND variables.app_id = $6
+ON CONFLICT (variable_id, scope) DO UPDATE SET value = variable_values.value
+RETURNING variable_values.id, variable_values.variable_id, variable_values.scope, variable_values.value, variable_values.created_at, variable_values.updated_at, (xmax = 0)::boolean AS inserted
+`
+
+type InsertOrLockVariableValueParams struct {
+	Scope      pgtype.Text
+	Value      []byte
+	CreatedAt  pgtype.Timestamp
+	UpdatedAt  pgtype.Timestamp
+	VariableID string
+	AppID      string
+}
+
+type InsertOrLockVariableValueRow struct {
+	VariableValue VariableValue
+	Inserted      bool
+}
+
+// Inserts the first value, or locks and returns the existing one, also when
+// another transaction inserted it and hasn't committed yet, which it waits
+// for. inserted says which. A variable from another app returns nothing
+// (ErrNoRows).
+func (q *Queries) InsertOrLockVariableValue(ctx context.Context, arg InsertOrLockVariableValueParams) (InsertOrLockVariableValueRow, error) {
+	row := q.db.QueryRow(ctx, insertOrLockVariableValue,
+		arg.Scope,
+		arg.Value,
+		arg.CreatedAt,
+		arg.UpdatedAt,
+		arg.VariableID,
+		arg.AppID,
+	)
+	var i InsertOrLockVariableValueRow
+	err := row.Scan(
+		&i.VariableValue.ID,
+		&i.VariableValue.VariableID,
+		&i.VariableValue.Scope,
+		&i.VariableValue.Value,
+		&i.VariableValue.CreatedAt,
+		&i.VariableValue.UpdatedAt,
+		&i.Inserted,
+	)
+	return i, err
+}
+
+const listVariableValues = `-- name: ListVariableValues :many
+SELECT variable_values.id, variable_values.variable_id, variable_values.scope, variable_values.value, variable_values.created_at, variable_values.updated_at FROM variable_values
+JOIN variables ON variables.id = variable_values.variable_id
+WHERE variable_values.variable_id = $1
+  AND variables.app_id = $2
+  AND (
+    $3::text = ''
+    OR starts_with(coalesce(variable_values.scope, ''), $3::text)
+  )
+ORDER BY
+  CASE WHEN $4::text = 'value_desc' THEN (
+    CASE
+      WHEN pg_column_size(variable_values.value) > 128 THEN NULL
+      WHEN jsonb_typeof(variable_values.value->'v') = 'number' THEN (variable_values.value->>'v')::numeric
+      WHEN jsonb_typeof(variable_values.value->'v') = 'string'
+        AND variable_values.value->>'v' ~ '^\s*-?[0-9]{1,30}(\.[0-9]{1,30})?\s*$'
+        THEN trim(variable_values.value->>'v')::numeric
+    END
+  ) END DESC NULLS LAST,
+  CASE WHEN $4::text = 'value_asc' THEN (
+    CASE
+      WHEN pg_column_size(variable_values.value) > 128 THEN NULL
+      WHEN jsonb_typeof(variable_values.value->'v') = 'number' THEN (variable_values.value->>'v')::numeric
+      WHEN jsonb_typeof(variable_values.value->'v') = 'string'
+        AND variable_values.value->>'v' ~ '^\s*-?[0-9]{1,30}(\.[0-9]{1,30})?\s*$'
+        THEN trim(variable_values.value->>'v')::numeric
+    END
+  ) END ASC NULLS LAST,
+  CASE WHEN $4::text = 'updated_desc' THEN variable_values.updated_at END DESC,
+  CASE WHEN $4::text = 'updated_asc' THEN variable_values.updated_at END ASC,
+  variable_values.id
+LIMIT $6 OFFSET $5
+`
+
+type ListVariableValuesParams struct {
+	VariableID  string
+	AppID       string
+	ScopePrefix string
+	Sort        string
+	RowOffset   int32
+	RowLimit    int32
+}
+
+// Values sort as numbers when they are numbers or text of a number, like
+// "42". Other values come last when sorting by value. Values over 128 bytes,
+// like saved messages, can't be a number of at most 30 digits, so
+// pg_column_size skips them without reading them from TOAST, which was most of
+// the time on variables with many. starts_with instead of LIKE so % and _ in
+// the prefix match literally.
+func (q *Queries) ListVariableValues(ctx context.Context, arg ListVariableValuesParams) ([]VariableValue, error) {
+	rows, err := q.db.Query(ctx, listVariableValues,
+		arg.VariableID,
+		arg.AppID,
+		arg.ScopePrefix,
+		arg.Sort,
+		arg.RowOffset,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []VariableValue
+	for rows.Next() {
+		var i VariableValue
+		if err := rows.Scan(
+			&i.ID,
+			&i.VariableID,
+			&i.Scope,
+			&i.Value,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const searchVariableValues = `-- name: SearchVariableValues :many
 SELECT variable_values.id, variable_values.variable_id, variable_values.scope, variable_values.value, variable_values.created_at, variable_values.updated_at FROM variable_values
 JOIN variables ON variables.id = variable_values.variable_id

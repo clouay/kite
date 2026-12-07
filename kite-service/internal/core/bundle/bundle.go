@@ -15,6 +15,7 @@ import (
 	"github.com/kitecloud/kite/kite-service/internal/model"
 	"github.com/kitecloud/kite/kite-service/internal/store"
 	"github.com/kitecloud/kite/kite-service/pkg/flow"
+	"github.com/kitecloud/kite/kite-service/pkg/image"
 	"github.com/kitecloud/kite/kite-service/pkg/message"
 	"gopkg.in/guregu/null.v4"
 )
@@ -32,6 +33,21 @@ type Bundle struct {
 	EventListeners []EventListener `json:"event_listeners"`
 	Messages       []Message       `json:"messages"`
 	Variables      []Variable      `json:"variables"`
+	// Images are the image templates the Generate Image blocks of the bundle
+	// use by their ID. Bundles from before image templates don't have any.
+	Images []Image `json:"images,omitempty"`
+	// SharedBot is set on official bundles that apps on the Kite bot can add.
+	// They only use what the Kite bot can run, which a test checks.
+	SharedBot bool `json:"shared_bot,omitempty"`
+	// SharedBotAbout is what apps on the Kite bot show instead of the
+	// listing's about, if it has to differ.
+	SharedBotAbout []string `json:"shared_bot_about,omitempty"`
+	// Intents are the gateway intents the bundle needs, like guild_messages
+	// for a Message Create listener or message_content to read the text of
+	// messages. A test checks that they match its flows. On the Kite bot it
+	// can only be added once Discord granted the privileged ones, see
+	// SyncOfficial.
+	Intents model.Intents `json:"intents,omitempty"`
 }
 
 // Variable is a stored variable the blocks of the bundle use by its ID.
@@ -39,6 +55,19 @@ type Variable struct {
 	ID     string `json:"id"`
 	Name   string `json:"name"`
 	Scoped bool   `json:"scoped"`
+}
+
+// Image is an image template the blocks of the bundle use by its ID. It's
+// added with the items that use it, like a variable.
+type Image struct {
+	ID          string          `json:"id"`
+	Name        string          `json:"name"`
+	Description null.String     `json:"description"`
+	Width       int             `json:"width"`
+	Height      int             `json:"height"`
+	Format      string          `json:"format"`
+	Data        json.RawMessage `json:"data"`
+	SampleData  json.RawMessage `json:"sample_data,omitempty"`
 }
 
 // Parameter is a parameter the flows of the bundle use as {{params.<key>}}.
@@ -50,7 +79,7 @@ type Parameter struct {
 	Type        flow.FlowParameterType `json:"type"`
 	Required    bool                   `json:"required"`
 	// Default is the value the owner shared for it, which it starts with
-	// when the bundle is added. Only text parameters have one.
+	// when the bundle is added. Channels and roles don't have one.
 	Default string `json:"default,omitempty"`
 }
 
@@ -89,6 +118,12 @@ type Message struct {
 	// Customize lets the user change the message while adding the bundle,
 	// like the text of a sticky message. Data is what it starts with.
 	Customize bool `json:"customize,omitempty"`
+}
+
+// SharedBotGranted reports whether Discord granted the Kite bot every
+// privileged intent the bundle needs.
+func (b *Bundle) SharedBotGranted(granted model.Intents) bool {
+	return granted.Has(b.Intents & model.PrivilegedIntents)
 }
 
 // Official returns the bundles of templates.json.
@@ -142,6 +177,23 @@ var official = func() []officialBundle {
 	return res
 }()
 
+// LoadLatest gives a bundle loaded with the version apps install the content
+// of its newest version instead. That's the one the app it's made from
+// published last, also while a review of it is pending or after one rejected
+// it.
+func LoadLatest(ctx context.Context, s store.BundleStore, b *model.Bundle) error {
+	if b.Version == b.LatestVersion {
+		return nil
+	}
+	content, err := s.BundleVersionContent(ctx, b.ID, b.LatestVersion)
+	if err != nil {
+		return fmt.Errorf("failed to get bundle version: %w", err)
+	}
+	b.Content = content
+	b.Version = b.LatestVersion
+	return nil
+}
+
 // Parse reads the stored content of a bundle version.
 func Parse(content []byte) (*Bundle, error) {
 	var b Bundle
@@ -153,11 +205,18 @@ func Parse(content []byte) (*Bundle, error) {
 
 // SyncOfficial stores the official bundles, so they're installed from the
 // store like any other. The embedded ones are the source of truth for them,
-// so a stored version gets their content.
-func SyncOfficial(ctx context.Context, s store.BundleStore) error {
+// so a stored version gets their content. Bundles that read an intent the
+// Kite bot wasn't granted are stored without SharedBot, so apps on it can't
+// add them yet.
+func SyncOfficial(ctx context.Context, s store.BundleStore, sharedBotIntents model.Intents) error {
 	now := time.Now().UTC()
 	for i, o := range official {
 		b := o.bundle
+		if b.SharedBot && !b.SharedBotGranted(sharedBotIntents) {
+			copied := *b
+			copied.SharedBot = false
+			b = &copied
+		}
 		listing := o.listing
 		listing.Position = i
 		listing.UpdatedAt = now
@@ -190,13 +249,23 @@ func SyncOfficial(ctx context.Context, s store.BundleStore) error {
 	return nil
 }
 
-// HasItem returns whether the bundle has a command, event listener, message or
-// variable with the key.
+// HasItem returns whether the bundle has a command, event listener, message,
+// variable or image template with the key.
 func (b *Bundle) HasItem(key string) bool {
 	return slices.ContainsFunc(b.Commands, func(c Command) bool { return c.ID == key }) ||
 		slices.ContainsFunc(b.EventListeners, func(l EventListener) bool { return l.ID == key }) ||
 		slices.ContainsFunc(b.Messages, func(m Message) bool { return m.ID == key }) ||
-		slices.ContainsFunc(b.Variables, func(v Variable) bool { return v.ID == key })
+		slices.ContainsFunc(b.Variables, func(v Variable) bool { return v.ID == key }) ||
+		slices.ContainsFunc(b.Images, func(i Image) bool { return i.ID == key })
+}
+
+// Image returns the image template with the key.
+func (b *Bundle) Image(key string) (Image, bool) {
+	i := slices.IndexFunc(b.Images, func(img Image) bool { return img.ID == key })
+	if i == -1 {
+		return Image{}, false
+	}
+	return b.Images[i], true
 }
 
 // Message returns the message with the key.
@@ -242,6 +311,20 @@ type Selection struct {
 	EventListeners []SelectedEventListener
 	Messages       []SelectedMessage
 	Variables      []Variable
+	// Images has the image templates that were asked for and the ones the
+	// selected flows use, which always come with them.
+	Images []SelectedImage
+}
+
+type SelectedImage struct {
+	ID          string
+	Name        string
+	Description null.String
+	Width       int
+	Height      int
+	Format      string
+	Data        image.ImageData
+	SampleData  map[string]any
 }
 
 type SelectedCommand struct {
@@ -269,12 +352,15 @@ type SelectedMessage struct {
 
 // Customize replaces the data of the messages the user changed while adding
 // the bundle, by their keys. Only selected messages that allow it can be
-// changed.
+// changed, and only with buttons and select menus that have a flow.
 func (s *Selection) Customize(data map[string]message.MessageData) error {
 	for key, d := range data {
 		i := slices.IndexFunc(s.Messages, func(m SelectedMessage) bool { return m.ID == key })
 		if i == -1 || !s.Messages[i].Customize {
 			return invalid("the message %s can't be changed", key)
+		}
+		if message.HasComponentsWithoutFlow(&d, s.Messages[i].FlowSources) {
+			return invalid("the message %s can only have link buttons", key)
 		}
 		def := s.Messages[i].Data
 		s.Messages[i].Default = &def
@@ -395,6 +481,40 @@ func (b *Bundle) Select(keys []string, values map[string]string) (*Selection, er
 		if pick(v.ID) {
 			sel.Variables = append(sel.Variables, v)
 		}
+	}
+
+	// Image templates come with the flows that use them, apps don't pick them.
+	usedImages := map[string]bool{}
+	for _, f := range sel.Flows() {
+		for _, node := range f.Nodes {
+			if key := node.Data.ImageTemplateID; key != "" {
+				usedImages[key] = true
+			}
+		}
+	}
+	for _, img := range b.Images {
+		if !pick(img.ID) && !usedImages[img.ID] {
+			continue
+		}
+		selected := SelectedImage{
+			ID:          img.ID,
+			Name:        img.Name,
+			Description: img.Description,
+			Width:       img.Width,
+			Height:      img.Height,
+			Format:      img.Format,
+		}
+		if len(img.Data) > 0 {
+			if err := json.Unmarshal(img.Data, &selected.Data); err != nil {
+				return nil, fmt.Errorf("failed to decode bundle image template: %w", err)
+			}
+		}
+		if len(img.SampleData) > 0 {
+			if err := json.Unmarshal(img.SampleData, &selected.SampleData); err != nil {
+				return nil, fmt.Errorf("failed to decode bundle image template: %w", err)
+			}
+		}
+		sel.Images = append(sel.Images, selected)
 	}
 
 	if len(wanted) > 0 {

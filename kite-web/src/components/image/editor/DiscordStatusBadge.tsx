@@ -30,7 +30,11 @@ export function DiscordStatusBadge({
     "streaming",
   ];
 
-  if (!normalized || normalized === "none" || !validStatuses.includes(effectiveStatus)) {
+  if (
+    !normalized ||
+    normalized === "none" ||
+    !validStatuses.includes(effectiveStatus)
+  ) {
     return null;
   }
 
@@ -38,7 +42,10 @@ export function DiscordStatusBadge({
 
   return (
     <div
-      className={cn("relative flex items-center justify-center shrink-0", className)}
+      className={cn(
+        "relative flex items-center justify-center shrink-0",
+        className
+      )}
       style={{
         width: `${size}px`,
         height: `${size}px`,

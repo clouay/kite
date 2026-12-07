@@ -10,7 +10,11 @@ import (
 type FlowContextState struct {
 	NodeStates  map[string]*FlowContextNodeState `json:"node_states"`
 	Temporaries map[string]thing.Thing           `json:"temporaries"`
-	Attachments map[string][]byte                `json:"attachments,omitempty"`
+	// Attachments are files blocks made, like generated images. They aren't
+	// saved with resume points, a Wait or a button would otherwise store
+	// megabytes of images in the database, so they're only sent by messages
+	// of the same execution.
+	Attachments map[string][]byte `json:"-"`
 
 	// Triggers holds the interactions or events of earlier executions, oldest
 	// first. It's only set in resumed executions.
@@ -40,7 +44,6 @@ func (s FlowContextState) MarshalJSON() ([]byte, error) {
 	aux := state(s)
 	aux.NodeStates = make(map[string]*FlowContextNodeState, len(s.NodeStates))
 	aux.Temporaries = make(map[string]thing.Thing, len(s.Temporaries))
-	aux.Attachments = make(map[string][]byte, len(s.Attachments))
 
 	// We don't want to serialize empty node states
 	for k, v := range s.NodeStates {
@@ -52,12 +55,6 @@ func (s FlowContextState) MarshalJSON() ([]byte, error) {
 	for k, v := range s.Temporaries {
 		if !v.IsNil() {
 			aux.Temporaries[k] = v
-		}
-	}
-
-	for k, v := range s.Attachments {
-		if len(v) > 0 {
-			aux.Attachments[k] = v
 		}
 	}
 

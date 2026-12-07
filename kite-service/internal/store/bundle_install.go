@@ -10,8 +10,8 @@ import (
 type BundleInstallStore interface {
 	BundleInstallsByApp(ctx context.Context, appID string) ([]*model.BundleInstall, error)
 	BundleInstall(ctx context.Context, appID string, id string) (*model.BundleInstall, error)
-	// InstalledContentsByApp returns the commands, event listeners, messages
-	// and variables of the app that installs created.
+	// InstalledContentsByApp returns the commands, event listeners, messages,
+	// variables and image templates of the app that installs created.
 	InstalledContentsByApp(ctx context.Context, appID string) (BundleInstallContents, error)
 	// CreateBundleInstall creates the install together with its contents, or
 	// nothing if one of them fails. It returns ErrAlreadyExists if the app
@@ -24,9 +24,14 @@ type BundleInstallStore interface {
 	// ImportBundleContents creates the contents of an imported bundle, which
 	// aren't linked to it, or nothing if one of them fails.
 	ImportBundleContents(ctx context.Context, contents BundleInstallContents) error
+	// RestoreBundleContents creates the contents of a bundle that the app it's
+	// made from deleted, with their old IDs. Items that still have a history
+	// get a version, so it doesn't count them as deleted anymore.
+	RestoreBundleContents(ctx context.Context, contents BundleInstallContents, userID string) error
 	// DeleteBundleInstall deletes the install and the commands, event
-	// listeners, messages and variables it created, except the messages and
-	// variables in keepIDs, which stay without the install.
+	// listeners, messages, variables and image templates it created, except
+	// the messages, variables and image templates in keepIDs, which stay
+	// without the install.
 	DeleteBundleInstall(ctx context.Context, id string, keepIDs []string, userID string) error
 }
 
@@ -35,6 +40,7 @@ type BundleInstallContents struct {
 	EventListeners []*model.EventListener
 	Messages       []*model.Message
 	Variables      []*model.Variable
+	Images         []*model.ImageTemplate
 }
 
 type BundleInstallChanges struct {

@@ -9,7 +9,6 @@ import (
 	"github.com/diamondburned/arikawa/v3/api"
 	"github.com/diamondburned/arikawa/v3/discord"
 	"github.com/diamondburned/arikawa/v3/utils/json/option"
-	"github.com/kitecloud/kite/kite-service/internal/util"
 	"github.com/kitecloud/kite/kite-service/pkg/message"
 	"github.com/kitecloud/kite/kite-service/pkg/provider"
 	"github.com/kitecloud/kite/kite-service/pkg/thing"
@@ -45,10 +44,9 @@ func executeActionResponseCreate(n *CompiledFlowNode, ctx *FlowContext) error {
 	if err != nil {
 		return err
 	}
+	files := ctx.FilesForMessage(&data)
 	responseData := data.ToInteractionResponseData(opts)
-	if files := ctx.FilesForMessage(&data); len(files) > 0 {
-		responseData.Files = append(responseData.Files, files...)
-	}
+	responseData.Files = append(responseData.Files, files...)
 
 	hasCreatedResponse, err := ctx.Discord.HasCreatedInteractionResponse(ctx, interaction.ID)
 	if err != nil {
@@ -130,19 +128,17 @@ func executeActionResponseEdit(n *CompiledFlowNode, ctx *FlowContext) error {
 		}
 
 		if hasCreatedResponse {
+			files := ctx.FilesForMessage(&data)
 			editData := data.ToEditInteractionResponseData(opts)
-			if files := ctx.FilesForMessage(&data); len(files) > 0 {
-				editData.Files = append(editData.Files, files...)
-			}
+			editData.Files = append(editData.Files, files...)
 			msg, err = ctx.Discord.EditInteractionResponse(ctx, interaction.AppID, interaction.Token, editData)
 			if err != nil {
 				return err
 			}
 		} else {
+			files := ctx.FilesForMessage(&data)
 			responseData := data.ToInteractionResponseData(opts)
-			if files := ctx.FilesForMessage(&data); len(files) > 0 {
-				responseData.Files = append(responseData.Files, files...)
-			}
+			responseData.Files = append(responseData.Files, files...)
 			resp := api.InteractionResponse{
 				Type: api.UpdateMessage,
 				Data: &responseData,
@@ -163,10 +159,9 @@ func executeActionResponseEdit(n *CompiledFlowNode, ctx *FlowContext) error {
 			return err
 		}
 
+		files := ctx.FilesForMessage(&data)
 		editData := data.ToEditInteractionResponseData(opts)
-		if files := ctx.FilesForMessage(&data); len(files) > 0 {
-			editData.Files = append(editData.Files, files...)
-		}
+		editData.Files = append(editData.Files, files...)
 		msg, err = ctx.Discord.EditInteractionFollowup(
 			ctx,
 			interaction.AppID,
@@ -309,7 +304,7 @@ func executeSuspendResponseModal(n *CompiledFlowNode, ctx *FlowContext) error {
 
 	// Suspend only once the modal is ready, so a failed template doesn't
 	// leave a resume point behind.
-	resumePoint, err := ctx.suspend(ResumePointTypeModal, util.UniqueID(), n.ID)
+	resumePoint, err := ctx.suspend(ResumePointTypeModal, ctx.uniqueID(), n.ID)
 	if err != nil {
 		return fmt.Errorf("failed to suspend: %w", err)
 	}
@@ -354,11 +349,19 @@ func executeActionWebhookResponseCreate(n *CompiledFlowNode, ctx *FlowContext) e
 		contentType = "text/plain"
 	}
 
-	err = event.Responder.Respond(&webhook.Response{
+	resp := &webhook.Response{
 		Status:      statusCode,
 		ContentType: contentType,
 		Body:        body.String(),
-	})
+	}
+	err = event.Responder.Respond(resp)
+	if err == nil && ctx.Test != nil {
+		ctx.Test.AddEffect(TestEffect{Action: "respond_webhook", Data: map[string]any{
+			"status":       resp.Status,
+			"content_type": resp.ContentType,
+			"body":         resp.Body,
+		}})
+	}
 	if errors.Is(err, webhook.ErrNotWaiting) {
 		// When the request was answered depends on the sender and timing, which
 		// shouldn't decide whether the rest of the flow runs.

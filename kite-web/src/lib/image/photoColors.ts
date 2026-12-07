@@ -1,3 +1,7 @@
+import { apiRequest } from "@/lib/api/client";
+import { APIResponse } from "@/lib/api/response";
+import { ImageExtractColorsResponse } from "@/lib/types/wire.gen";
+
 export interface PhotoColorResult {
   average: string;
   dominant: string;
@@ -7,6 +11,14 @@ export interface PhotoColorResult {
 }
 
 export const photoColorCache = new Map<string, PhotoColorResult>();
+
+// The app whose image editor is open. Colors are extracted by the API for that
+// app, which fetches the image server side, so it works for any image host.
+let colorAppId: string | null = null;
+
+export function setPhotoColorsAppId(appId: string | null) {
+  colorAppId = appId;
+}
 
 export const PRESET_DISTINCT_PALETTES: PhotoColorResult[] = [
   {
@@ -58,7 +70,9 @@ export function getDistinctFallbackColors(
   slotIndex = 0
 ): PhotoColorResult {
   if (!identifier) {
-    return PRESET_DISTINCT_PALETTES[slotIndex % PRESET_DISTINCT_PALETTES.length];
+    return PRESET_DISTINCT_PALETTES[
+      slotIndex % PRESET_DISTINCT_PALETTES.length
+    ];
   }
   let hash = 0;
   for (let i = 0; i < identifier.length; i++) {
@@ -74,7 +88,8 @@ export function toHexColor(c?: string): string {
   const s = c.trim();
   if (s.startsWith("#")) {
     if (s.length === 7) return s.toLowerCase();
-    if (s.length === 4) return `#${s[1]}${s[1]}${s[2]}${s[2]}${s[3]}${s[3]}`.toLowerCase();
+    if (s.length === 4)
+      return `#${s[1]}${s[1]}${s[2]}${s[2]}${s[3]}${s[3]}`.toLowerCase();
     if (s.length === 9) return s.slice(0, 7).toLowerCase();
   }
   const m = s.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/i);
@@ -147,21 +162,32 @@ export function extractColorsFromImage(
     if (onDone) onDone(res);
   };
 
-  // 1. First attempt: call the server-side proxy route which bypasses browser CORS completely
-  fetch("/api/image/colors", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ url }),
-  })
-    .then((r) => (r.ok ? r.json() : null))
+  // 1. First attempt: the API extracts the colors server side, which isn't
+  // blocked by the image host's CORS settings.
+  const serverColors: Promise<APIResponse<ImageExtractColorsResponse> | null> =
+    colorAppId
+      ? apiRequest<ImageExtractColorsResponse>(
+          `/v1/apps/${colorAppId}/images/extract-colors`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ url }),
+          }
+        )
+      : Promise.resolve(null);
+
+  serverColors
+    .then((res) => (res?.success ? res.data : null))
     .then((data) => {
       if (data && data.dominant && data.average) {
         notify({
           dominant: toHexColor(data.dominant),
           average: toHexColor(data.average),
           inverse: toHexColor(data.inverse || invertHexColor(data.average)),
-          dominantInverse: toHexColor(data.dominant_inverse || invertHexColor(data.dominant)),
-          palette: data.palette || [data.dominant, data.average],
+          dominantInverse: toHexColor(
+            data.dominant_inverse || invertHexColor(data.dominant)
+          ),
+          palette: [data.dominant, data.average],
         });
         return;
       }

@@ -14,6 +14,9 @@ packages:
       manifest.Manifest: "Manifest"
       Base64: "string"
       flow.FlowData: "FlowData"
+      flow.HTTPRequestData: "HTTPRequestData"
+      flow.TestNote: "TestNote"
+      image.ImageData: "ImageData"
       message.MessageData: "MessageData"
       plugin.ConfigValues: "PluginConfigValues"
       plugin.Metadata: "PluginMetadata"
@@ -23,7 +26,8 @@ packages:
     exclude_files:
       - "base.go"
     frontmatter: |
-      import { FlowData } from './flow.gen';
+      import { FlowData, HTTPRequestData, TestNote } from './flow.gen';
+      import { ImageData } from './image.gen';
       import { MessageData } from './message.gen';
       import { ConfigValues as PluginConfigValues, Metadata as PluginMetadata, Config as PluginConfig, Command as PluginCommand, Event as PluginEvent } from './plugin.gen';
       interface Empty {}
@@ -59,6 +63,7 @@ packages:
       - "handlers_entry.go"
       - "handlers_guild.go"
       - "handlers_http.go"
+      - "http_test_request.go"
       - "handlers_member.go"
       - "handlers_message.go"
       - "handlers_response.go"
@@ -66,6 +71,7 @@ packages:
       - "handlers_utility.go"
       - "handlers_variable.go"
       - "provider.go"
+      - "test_run.go"
     frontmatter: |
       import { MessageData } from './message.gen';
       type StringIndexable = Record<string, unknown>;

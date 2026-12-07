@@ -1,4 +1,10 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { cn } from "@/lib/utils";
 import {
   LayersIcon,
@@ -49,10 +55,18 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { ColorInput, toHexColor } from "./ColorPicker";
-import { ColorPanelDock, ColorPanelProvider, useColorPanel } from "./ColorPanel";
+import {
+  ColorPanelDock,
+  ColorPanelProvider,
+  useColorPanel,
+} from "./ColorPanel";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -100,7 +114,10 @@ const FONT_OPTIONS = [
   { label: "Impact (Bold Display)", value: "Impact, sans-serif" },
   { label: "Comic Neue", value: "'Comic Neue', sans-serif" },
   { label: "Orbitron (Gaming / Sci-Fi)", value: "Orbitron, sans-serif" },
-  { label: "Press Start 2P (Retro 8-bit)", value: "'Press Start 2P', monospace" },
+  {
+    label: "Press Start 2P (Retro 8-bit)",
+    value: "'Press Start 2P', monospace",
+  },
 ];
 
 interface VariableFieldInputProps {
@@ -130,14 +147,19 @@ function VariableFieldInput({
 
   const variables = React.useMemo(() => {
     if (!value) return [];
-    const matches = Array.from(value.matchAll(/\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}/g));
+    const matches = Array.from(
+      value.matchAll(/\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}/g)
+    );
     return Array.from(new Set(matches.map((m) => m[1])));
   }, [value]);
 
   const ensureSampleValue = (varName: string) => {
-    const currentSample = useImageEditorStore.getState().template.sample_data || {};
+    const currentSample =
+      useImageEditorStore.getState().template.sample_data || {};
     const fallback =
-      defaultSampleValue !== undefined ? defaultSampleValue : `Sample ${varName}`;
+      defaultSampleValue !== undefined
+        ? defaultSampleValue
+        : `Sample ${varName}`;
     const parts = varName.split(".");
     if (parts.length === 1) {
       if (currentSample[varName] === undefined) {
@@ -173,7 +195,9 @@ function VariableFieldInput({
       el.selectionEnd !== null &&
       el.selectionStart !== el.selectionEnd
     ) {
-      const selected = value.substring(el.selectionStart, el.selectionEnd).trim();
+      const selected = value
+        .substring(el.selectionStart, el.selectionEnd)
+        .trim();
       const slug = selected
         .toLowerCase()
         .replace(/[^a-z0-9_]+/g, "_")
@@ -235,7 +259,8 @@ function VariableFieldInput({
     const nextVal = value.replace(regex, `{{${clean}}}`);
     onChange(nextVal);
 
-    const sampleData = useImageEditorStore.getState().template.sample_data || {};
+    const sampleData =
+      useImageEditorStore.getState().template.sample_data || {};
     const nextSample = { ...sampleData };
     if (nextSample[oldName] !== undefined) {
       nextSample[clean] = nextSample[oldName];
@@ -379,7 +404,11 @@ function FontSelect({
       <SelectContent>
         {FONT_OPTIONS.map((f) => (
           <SelectItem key={f.value} value={f.value}>
-            <span style={{ fontFamily: f.value !== "inherit" ? f.value : undefined }}>
+            <span
+              style={{
+                fontFamily: f.value !== "inherit" ? f.value : undefined,
+              }}
+            >
               {f.label}
             </span>
           </SelectItem>
@@ -462,16 +491,15 @@ export default function ImageMenu({ selectedLayerId, onSelectLayer }: Props) {
           )}
 
           {/* Properties Overlays - Exact same w-96 as FlowNodeEditor */}
-          {selectedLayerId && (
-            selectedLayerId === "canvas" ? (
+          {selectedLayerId &&
+            (selectedLayerId === "canvas" ? (
               <CanvasProperties onClose={() => onSelectLayer(null)} />
             ) : (
               <LayerProperties
                 layerId={selectedLayerId}
                 onClose={() => onSelectLayer(null)}
               />
-            )
-          )}
+            ))}
 
           {/* Color Panel Dock: bottom drawer inside the rail */}
           <ColorPanelDock />
@@ -525,8 +553,10 @@ function getLayerVisual(type: Layer["type"], shapeType?: string) {
       return { icon: ImageIcon, color: "#10b981" };
     case "shape":
       if (shapeType === "circle") return { icon: CircleIcon, color: "#8b5cf6" };
-      if (shapeType === "hexagon") return { icon: HexagonIcon, color: "#8b5cf6" };
-      if (shapeType === "diamond") return { icon: DiamondIcon, color: "#eb459e" };
+      if (shapeType === "hexagon")
+        return { icon: HexagonIcon, color: "#8b5cf6" };
+      if (shapeType === "diamond")
+        return { icon: DiamondIcon, color: "#eb459e" };
       if (shapeType === "star") return { icon: StarIcon, color: "#faa61a" };
       return { icon: SquareIcon, color: "#8b5cf6" };
     case "progress_bar":
@@ -552,7 +582,10 @@ function getLayerSubtitle(layer: Layer): string | null {
       return `${layer.font_size ?? 16}px text`;
     case "image":
       if (layer.image_url) {
-        if (layer.image_url.startsWith("{{") && layer.image_url.endsWith("}}")) {
+        if (
+          layer.image_url.startsWith("{{") &&
+          layer.image_url.endsWith("}}")
+        ) {
           return layer.image_url;
         }
         return layer.mask ? `${layer.mask} mask` : "Image";
@@ -565,9 +598,13 @@ function getLayerSubtitle(layer: Layer): string | null {
     case "shape":
       return `${Math.round(layer.width)} × ${Math.round(layer.height)} px`;
     case "repeater":
-      return `${layer.items_expression || "List"} • ${layer.max_items || 5} items`;
+      return `${layer.items_expression || "List"} • ${
+        layer.max_items || 5
+      } items`;
     case "background":
-      return layer.fill_type === "linear-gradient" ? "Gradient fill" : (layer.color || "Canvas fill");
+      return layer.fill_type === "linear-gradient"
+        ? "Gradient fill"
+        : layer.color || "Canvas fill";
     default:
       return null;
   }
@@ -593,7 +630,8 @@ export function LayersTab({
 
   const canvasRadius =
     template.data?.border_radius ??
-    template.data?.layers?.find((l: Layer) => l.type === "background")?.border_radius ??
+    template.data?.layers?.find((l: Layer) => l.type === "background")
+      ?.border_radius ??
     0;
 
   const scrollAreaRef = useRef<HTMLDivElement>(null);
@@ -650,10 +688,16 @@ export function LayersTab({
     const threshold = 55;
 
     if (mouseY >= topEdge && mouseY < topEdge + threshold) {
-      const intensity = Math.max(0.1, (topEdge + threshold - mouseY) / threshold);
+      const intensity = Math.max(
+        0.1,
+        (topEdge + threshold - mouseY) / threshold
+      );
       viewport.scrollTop -= Math.round(18 * intensity);
     } else if (mouseY <= bottomEdge && mouseY > bottomEdge - threshold) {
-      const intensity = Math.max(0.1, (mouseY - (bottomEdge - threshold)) / threshold);
+      const intensity = Math.max(
+        0.1,
+        (mouseY - (bottomEdge - threshold)) / threshold
+      );
       viewport.scrollTop += Math.round(18 * intensity);
     }
   };
@@ -665,7 +709,9 @@ export function LayersTab({
       if (slot === fromVisIdx || slot === fromVisIdx + 1) return false;
       if (slot < 0 || slot > layers.length) return false;
 
-      const draggedLayer = template.data.layers.find((l: Layer) => l.id === draggedId);
+      const draggedLayer = template.data.layers.find(
+        (l: Layer) => l.id === draggedId
+      );
       if (!draggedLayer || draggedLayer.locked) return false;
 
       return true;
@@ -694,7 +740,10 @@ export function LayersTab({
           <div className="flex items-center justify-between mb-4">
             <div className="flex items-center gap-2">
               <div className="text-xl font-bold text-foreground">Layers</div>
-              <Badge variant="secondary" className="text-xs px-2 py-0.5 font-normal">
+              <Badge
+                variant="secondary"
+                className="text-xs px-2 py-0.5 font-normal"
+              >
                 {layers.length}
               </Badge>
             </div>
@@ -741,117 +790,123 @@ export function LayersTab({
         className="flex-1 min-h-0 mr-1"
       >
         <div className="space-y-1 pl-3 pr-2 pb-5">
-            {filteredLayers.length === 0 && (
-              <div className="text-center py-8 text-sm text-muted-foreground">
-                No layers match "{search}"
-              </div>
-            )}
+          {filteredLayers.length === 0 && (
+            <div className="text-center py-8 text-sm text-muted-foreground">
+              No layers match &quot;{search}&quot;
+            </div>
+          )}
 
-            {filteredLayers.map((layer, reverseIdx) => {
-              const actualIndex = template.data.layers.findIndex((l: Layer) => l.id === layer.id);
-              const { icon: Icon, color } = getLayerVisual(layer.type, layer.shape_type);
-              const isSelected = selectedLayerId === layer.id;
-              const subtitle = getLayerSubtitle(layer);
-              const fromVisIdx = layers.findIndex((l) => l.id === draggedId);
-              const isDraggable =
-                !editingId &&
-                !layer.locked &&
-                !search.trim();
+          {filteredLayers.map((layer, reverseIdx) => {
+            const actualIndex = template.data.layers.findIndex(
+              (l: Layer) => l.id === layer.id
+            );
+            const { icon: Icon, color } = getLayerVisual(
+              layer.type,
+              layer.shape_type
+            );
+            const isSelected = selectedLayerId === layer.id;
+            const subtitle = getLayerSubtitle(layer);
+            const fromVisIdx = layers.findIndex((l) => l.id === draggedId);
+            const isDraggable = !editingId && !layer.locked && !search.trim();
 
-              const isDropTop =
-                dropTarget?.visualIndex === reverseIdx &&
-                dropTarget?.position === "top";
-              const isDropBottom =
-                dropTarget?.visualIndex === reverseIdx &&
-                dropTarget?.position === "bottom";
+            const isDropTop =
+              dropTarget?.visualIndex === reverseIdx &&
+              dropTarget?.position === "top";
+            const isDropBottom =
+              dropTarget?.visualIndex === reverseIdx &&
+              dropTarget?.position === "bottom";
 
-              return (
-                <div
-                  key={layer.id}
-                  draggable={isDraggable}
-                  onDragStart={(e) => {
-                    if (!isDraggable) {
-                      e.preventDefault();
-                      return;
-                    }
-                    setDraggedId(layer.id);
-                    e.dataTransfer.effectAllowed = "move";
-                    e.dataTransfer.setData("text/plain", layer.id);
-                  }}
-                  onDragOver={(e) => {
+            return (
+              <div
+                key={layer.id}
+                draggable={isDraggable}
+                onDragStart={(e) => {
+                  if (!isDraggable) {
                     e.preventDefault();
-                    if (!draggedId || draggedId === layer.id || search.trim()) {
-                      if (dropTarget) setDropTarget(null);
-                      e.dataTransfer.dropEffect = "none";
-                      return;
-                    }
-                    const rect = e.currentTarget.getBoundingClientRect();
-                    const position: "top" | "bottom" =
-                      e.clientY < rect.top + rect.height / 2 ? "top" : "bottom";
-                    const targetSlot = position === "top" ? reverseIdx : reverseIdx + 1;
+                    return;
+                  }
+                  setDraggedId(layer.id);
+                  e.dataTransfer.effectAllowed = "move";
+                  e.dataTransfer.setData("text/plain", layer.id);
+                }}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  if (!draggedId || draggedId === layer.id || search.trim()) {
+                    if (dropTarget) setDropTarget(null);
+                    e.dataTransfer.dropEffect = "none";
+                    return;
+                  }
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  const position: "top" | "bottom" =
+                    e.clientY < rect.top + rect.height / 2 ? "top" : "bottom";
+                  const targetSlot =
+                    position === "top" ? reverseIdx : reverseIdx + 1;
 
-                    if (isSlotValid(targetSlot, fromVisIdx)) {
-                      e.dataTransfer.dropEffect = "move";
-                      if (
-                        dropTarget?.visualIndex !== reverseIdx ||
-                        dropTarget?.position !== position
-                      ) {
-                        setDropTarget({ visualIndex: reverseIdx, position });
-                      }
-                    } else {
-                      e.dataTransfer.dropEffect = "none";
-                      if (dropTarget) setDropTarget(null);
+                  if (isSlotValid(targetSlot, fromVisIdx)) {
+                    e.dataTransfer.dropEffect = "move";
+                    if (
+                      dropTarget?.visualIndex !== reverseIdx ||
+                      dropTarget?.position !== position
+                    ) {
+                      setDropTarget({ visualIndex: reverseIdx, position });
                     }
-                  }}
-                  onDragLeave={(e) => {
-                    if (!e.currentTarget.contains(e.relatedTarget as Node)) {
-                      if (dropTarget?.visualIndex === reverseIdx) {
-                        setDropTarget(null);
-                      }
-                    }
-                  }}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    if (!draggedId || draggedId === layer.id || search.trim()) {
-                      setDraggedId(null);
+                  } else {
+                    e.dataTransfer.dropEffect = "none";
+                    if (dropTarget) setDropTarget(null);
+                  }
+                }}
+                onDragLeave={(e) => {
+                  if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                    if (dropTarget?.visualIndex === reverseIdx) {
                       setDropTarget(null);
-                      return;
                     }
-                    const rect = e.currentTarget.getBoundingClientRect();
-                    const position: "top" | "bottom" =
-                      e.clientY < rect.top + rect.height / 2 ? "top" : "bottom";
-                    const targetSlot = position === "top" ? reverseIdx : reverseIdx + 1;
+                  }
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  if (!draggedId || draggedId === layer.id || search.trim()) {
+                    setDraggedId(null);
+                    setDropTarget(null);
+                    return;
+                  }
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  const position: "top" | "bottom" =
+                    e.clientY < rect.top + rect.height / 2 ? "top" : "bottom";
+                  const targetSlot =
+                    position === "top" ? reverseIdx : reverseIdx + 1;
 
-                    if (isSlotValid(targetSlot, fromVisIdx)) {
-                      const totalRemaining = template.data.layers.length - 1;
-                      const effectiveSlot =
-                        targetSlot > fromVisIdx ? targetSlot - 1 : targetSlot;
-                      const newTargetDataIndex = Math.max(
-                        0,
-                        Math.min(totalRemaining, totalRemaining - effectiveSlot)
-                      );
-                      reorderLayer(draggedId, newTargetDataIndex);
-                    }
-                    setDraggedId(null);
-                    setDropTarget(null);
-                  }}
-                  onDragEnd={() => {
-                    setDraggedId(null);
-                    setDropTarget(null);
-                  }}
-                  onClick={() => onSelectLayer(layer.id)}
-                  className={cn(
-                    "group relative flex items-center justify-between p-2 rounded-md select-none transition-colors",
-                    isDraggable
-                      ? "cursor-pointer active:cursor-grabbing"
-                      : "cursor-default",
-                    isSelected
-                      ? "bg-accent text-foreground ring-1 ring-primary/40 shadow-sm"
-                      : "hover:bg-muted/70 text-foreground",
-                    isDropTop && "border-t-2 border-t-primary shadow-[0_-2px_4px_rgba(var(--primary),0.2)]",
-                    isDropBottom && "border-b-2 border-b-primary shadow-[0_2px_4px_rgba(var(--primary),0.2)]"
-                  )}
-                >
+                  if (isSlotValid(targetSlot, fromVisIdx)) {
+                    const totalRemaining = template.data.layers.length - 1;
+                    const effectiveSlot =
+                      targetSlot > fromVisIdx ? targetSlot - 1 : targetSlot;
+                    const newTargetDataIndex = Math.max(
+                      0,
+                      Math.min(totalRemaining, totalRemaining - effectiveSlot)
+                    );
+                    reorderLayer(draggedId, newTargetDataIndex);
+                  }
+                  setDraggedId(null);
+                  setDropTarget(null);
+                }}
+                onDragEnd={() => {
+                  setDraggedId(null);
+                  setDropTarget(null);
+                }}
+                onClick={() => onSelectLayer(layer.id)}
+                className={cn(
+                  "group relative flex items-center justify-between p-2 rounded-md select-none transition-colors",
+                  isDraggable
+                    ? "cursor-pointer active:cursor-grabbing"
+                    : "cursor-default",
+                  isSelected
+                    ? "bg-accent text-foreground ring-1 ring-primary/40 shadow-sm"
+                    : "hover:bg-muted/70 text-foreground",
+                  isDropTop &&
+                    "border-t-2 border-t-primary shadow-[0_-2px_4px_rgba(var(--primary),0.2)]",
+                  isDropBottom &&
+                    "border-b-2 border-b-primary shadow-[0_2px_4px_rgba(var(--primary),0.2)]"
+                )}
+              >
                 {/* Icon + Name / Subtitle (flush, matching FlowNodeExplorer) */}
                 <div className="flex items-center space-x-3 min-w-0 flex-1 mr-2">
                   <div
@@ -952,15 +1007,24 @@ export function LayersTab({
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end" className="w-48">
                       <DropdownMenuItem
-                        disabled={actualIndex >= template.data.layers.length - 1}
+                        disabled={
+                          actualIndex >= template.data.layers.length - 1
+                        }
                         onClick={() => reorderLayer(layer.id, actualIndex + 1)}
                       >
                         <ChevronUpIcon className="mr-2 h-4 w-4" />
                         <span>Bring forward</span>
                       </DropdownMenuItem>
                       <DropdownMenuItem
-                        disabled={actualIndex >= template.data.layers.length - 1}
-                        onClick={() => reorderLayer(layer.id, template.data.layers.length - 1)}
+                        disabled={
+                          actualIndex >= template.data.layers.length - 1
+                        }
+                        onClick={() =>
+                          reorderLayer(
+                            layer.id,
+                            template.data.layers.length - 1
+                          )
+                        }
                       >
                         <ChevronsUpIcon className="mr-2 h-4 w-4" />
                         <span>Bring to front</span>
@@ -984,12 +1048,16 @@ export function LayersTab({
                         <PencilIcon className="mr-2 h-4 w-4" />
                         <span>Rename</span>
                       </DropdownMenuItem>
-                      <DropdownMenuItem onClick={() => duplicateLayer(layer.id)}>
+                      <DropdownMenuItem
+                        onClick={() => duplicateLayer(layer.id)}
+                      >
                         <CopyPlusIcon className="mr-2 h-4 w-4" />
                         <span>Duplicate</span>
                       </DropdownMenuItem>
                       <DropdownMenuItem
-                        onClick={() => updateLayer(layer.id, { locked: !layer.locked })}
+                        onClick={() =>
+                          updateLayer(layer.id, { locked: !layer.locked })
+                        }
                       >
                         {layer.locked ? (
                           <>
@@ -1074,15 +1142,23 @@ export function AddLayerTab({
 
   const handleAdd = (type: string) => {
     // Stagger newly added layers diagonally so each successive layer is offset (+24px, +48px...)
-    const nonBgLayers = template.data.layers.filter((l: Layer) => l.type !== "background");
+    const nonBgLayers = template.data.layers.filter(
+      (l: Layer) => l.type !== "background"
+    );
     const count = nonBgLayers.length;
     const step = (count % 8) * 24;
 
     const baseCenterX = Math.round(template.width / 2 - 120);
     const baseCenterY = Math.round(template.height / 2 - 24);
 
-    const artboardCenterX = Math.max(20, Math.min(template.width - 240, baseCenterX + step));
-    const artboardCenterY = Math.max(20, Math.min(template.height - 80, baseCenterY + step));
+    const artboardCenterX = Math.max(
+      20,
+      Math.min(template.width - 240, baseCenterX + step)
+    );
+    const artboardCenterY = Math.max(
+      20,
+      Math.min(template.height - 80, baseCenterY + step)
+    );
 
     const items: Record<
       string,
@@ -1496,7 +1572,9 @@ export function TemplatesTab({
 } = {}) {
   const template = useImageEditorStore((s) => s.template);
   const replaceAll = useImageEditorStore((s) => s.replaceAll);
-  const setHasUnsavedChanges = useImageEditorStore((s) => s.setHasUnsavedChanges);
+  const setHasUnsavedChanges = useImageEditorStore(
+    (s) => s.setHasUnsavedChanges
+  );
   const beginAction = useImageEditorStore((s) => s.beginAction);
 
   const handleApplyPreset = (presetId: string) => {
@@ -1573,7 +1651,9 @@ export function SettingsTab({
   hideHeader?: boolean;
 }) {
   const editorPreferences = useImageEditorStore((s) => s.editorPreferences);
-  const setEditorPreferences = useImageEditorStore((s) => s.setEditorPreferences);
+  const setEditorPreferences = useImageEditorStore(
+    (s) => s.setEditorPreferences
+  );
 
   return (
     <div className="w-full h-full flex flex-col min-h-0 overflow-hidden">
@@ -1606,9 +1686,7 @@ export function SettingsTab({
           </div>
 
           <div>
-            <div className="font-medium text-foreground mb-1">
-              Snap to Grid
-            </div>
+            <div className="font-medium text-foreground mb-1">Snap to Grid</div>
             <div className="text-muted-foreground text-sm mb-3">
               Snap layer coordinates to 8px intervals when dragging.
             </div>
@@ -1625,7 +1703,8 @@ export function SettingsTab({
               Hover Outlines
             </div>
             <div className="text-muted-foreground text-sm mb-3">
-              Highlight layers with an outline when hovering over them on canvas.
+              Highlight layers with an outline when hovering over them on
+              canvas.
             </div>
             <Switch
               checked={editorPreferences.showHoverOutlines}
@@ -1737,7 +1816,9 @@ export function CanvasProperties({
   const setName = useImageEditorStore((s) => s.setName);
   const setDescription = useImageEditorStore((s) => s.setDescription);
   const setDimensions = useImageEditorStore((s) => s.setDimensions);
-  const setCanvasBorderRadius = useImageEditorStore((s) => s.setCanvasBorderRadius);
+  const setCanvasBorderRadius = useImageEditorStore(
+    (s) => s.setCanvasBorderRadius
+  );
   const setSampleData = useImageEditorStore((s) => s.setSampleData);
   const setFormat = useImageEditorStore((s) => s.setFormat);
   const [showAdvanced, setShowAdvanced] = useState(false);
@@ -1772,12 +1853,18 @@ export function CanvasProperties({
   const allVarKeys = useMemo(() => {
     const keys = new Set<string>();
     for (const [key] of detectedMetaMap.entries()) {
-      if (!/\.(dominant|average|inverse|dominant_inverse)$/.test(key) && key !== "_layers") {
+      if (
+        !/\.(dominant|average|inverse|dominant_inverse)$/.test(key) &&
+        key !== "_layers"
+      ) {
         keys.add(key);
       }
     }
     Object.keys(sampleData).forEach((k) => {
-      if (!/\.(dominant|average|inverse|dominant_inverse)$/.test(k) && k !== "_layers") {
+      if (
+        !/\.(dominant|average|inverse|dominant_inverse)$/.test(k) &&
+        k !== "_layers"
+      ) {
         keys.add(k);
       }
     });
@@ -1832,7 +1919,11 @@ export function CanvasProperties({
     const trimmed = newVarKey.trim();
     if (!trimmed) return;
     let parsedVal: any = newVarVal;
-    if (newVarVal !== "" && !isNaN(Number(newVarVal)) && !newVarVal.startsWith("0x")) {
+    if (
+      newVarVal !== "" &&
+      !isNaN(Number(newVarVal)) &&
+      !newVarVal.startsWith("0x")
+    ) {
       parsedVal = Number(newVarVal);
     }
     const next = setNestedValue(sampleData, trimmed, parsedVal);
@@ -1888,7 +1979,8 @@ export function CanvasProperties({
                 </a>
               </div>
               <div className="text-sm text-muted-foreground leading-relaxed">
-                Configure template dimensions, corner rounding, and dynamic variable preview data.
+                Configure template dimensions, corner rounding, and dynamic
+                variable preview data.
               </div>
             </div>
           </div>
@@ -1896,7 +1988,9 @@ export function CanvasProperties({
           {/* Template Info */}
           <div className="space-y-3 pt-3 border-t border-border/50">
             <div className="space-y-1.5">
-              <Label className="text-xs text-muted-foreground">Template Name</Label>
+              <Label className="text-xs text-muted-foreground">
+                Template Name
+              </Label>
               <Input
                 value={template.name}
                 onChange={(e) => setName(e.target.value)}
@@ -1904,7 +1998,9 @@ export function CanvasProperties({
               />
             </div>
             <div className="space-y-1.5">
-              <Label className="text-xs text-muted-foreground">Description (Optional)</Label>
+              <Label className="text-xs text-muted-foreground">
+                Description (Optional)
+              </Label>
               <Input
                 value={template.description || ""}
                 onChange={(e) => setDescription(e.target.value)}
@@ -1915,10 +2011,14 @@ export function CanvasProperties({
 
           {/* Canvas Size & Rounding */}
           <div className="space-y-4 pt-3 border-t border-border/50">
-            <div className="text-sm font-medium text-foreground">Canvas Dimensions</div>
+            <div className="text-sm font-medium text-foreground">
+              Canvas Dimensions
+            </div>
 
             <div className="space-y-1.5">
-              <Label className="text-xs text-muted-foreground">Size Preset</Label>
+              <Label className="text-xs text-muted-foreground">
+                Size Preset
+              </Label>
               <Select
                 value={selectedPresetValue}
                 onValueChange={(val) => {
@@ -1947,7 +2047,9 @@ export function CanvasProperties({
 
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <Label className="text-xs text-muted-foreground">Width (px)</Label>
+                <Label className="text-xs text-muted-foreground">
+                  Width (px)
+                </Label>
                 <NumberInput
                   min={50}
                   max={4000}
@@ -1957,7 +2059,9 @@ export function CanvasProperties({
                 />
               </div>
               <div className="space-y-1.5">
-                <Label className="text-xs text-muted-foreground">Height (px)</Label>
+                <Label className="text-xs text-muted-foreground">
+                  Height (px)
+                </Label>
                 <NumberInput
                   min={50}
                   max={4000}
@@ -1970,8 +2074,12 @@ export function CanvasProperties({
 
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
-                <Label className="text-xs text-muted-foreground">Corner Radius (px)</Label>
-                <span className="text-xs text-muted-foreground font-mono">{canvasRadius}px</span>
+                <Label className="text-xs text-muted-foreground">
+                  Corner Radius (px)
+                </Label>
+                <span className="text-xs text-muted-foreground font-mono">
+                  {canvasRadius}px
+                </span>
               </div>
               <div className="flex items-center gap-3">
                 <input
@@ -1980,7 +2088,9 @@ export function CanvasProperties({
                   max={maxRadius}
                   step={1}
                   value={canvasRadius}
-                  onChange={(e) => setCanvasBorderRadius(parseInt(e.target.value) || 0)}
+                  onChange={(e) =>
+                    setCanvasBorderRadius(parseInt(e.target.value) || 0)
+                  }
                   className="flex-1 accent-primary h-2 bg-muted rounded cursor-pointer"
                 />
                 <NumberInput
@@ -1998,7 +2108,9 @@ export function CanvasProperties({
           <div className="space-y-4 pt-3 border-t border-border/50">
             <div className="flex items-center justify-between">
               <div>
-                <div className="text-sm font-medium text-foreground">Sample Preview Data</div>
+                <div className="text-sm font-medium text-foreground">
+                  Sample Preview Data
+                </div>
                 <div className="text-xs text-muted-foreground mt-0.5">
                   Values for previewing variables on canvas.
                 </div>
@@ -2008,7 +2120,9 @@ export function CanvasProperties({
                 variant="ghost"
                 size="sm"
                 className="h-8 gap-1.5 text-xs text-muted-foreground hover:text-foreground"
-                onClick={() => setViewMode(viewMode === "fields" ? "json" : "fields")}
+                onClick={() =>
+                  setViewMode(viewMode === "fields" ? "json" : "fields")
+                }
               >
                 {viewMode === "fields" ? (
                   <>
@@ -2034,7 +2148,9 @@ export function CanvasProperties({
                   placeholder="{}"
                 />
                 {jsonError && (
-                  <div className="text-xs text-destructive font-mono">{jsonError}</div>
+                  <div className="text-xs text-destructive font-mono">
+                    {jsonError}
+                  </div>
                 )}
               </div>
             ) : (
@@ -2045,14 +2161,18 @@ export function CanvasProperties({
                       No dynamic variables detected on this template.
                     </div>
                     <div className="text-[11px] text-muted-foreground">
-                      Add variables like <code className="text-foreground">{"{{username}}"}</code> to text or image layers.
+                      Add variables like{" "}
+                      <code className="text-foreground">{"{{username}}"}</code>{" "}
+                      to text or image layers.
                     </div>
                   </div>
                 ) : (
                   allVarKeys.map((key) => {
                     const val = getNestedValue(sampleData, key);
                     const displayVal =
-                      typeof val === "object" ? JSON.stringify(val) : String(val ?? "");
+                      typeof val === "object"
+                        ? JSON.stringify(val)
+                        : String(val ?? "");
 
                     return (
                       <div key={key} className="space-y-1.5">
@@ -2082,7 +2202,9 @@ export function CanvasProperties({
                 {showAddVar ? (
                   <div className="space-y-3 p-3 rounded-md bg-muted/30 border border-border/50">
                     <div className="space-y-1">
-                      <Label className="text-xs text-muted-foreground">Variable Name</Label>
+                      <Label className="text-xs text-muted-foreground">
+                        Variable Name
+                      </Label>
                       <Input
                         value={newVarKey}
                         onChange={(e) => setNewVarKey(e.target.value.trim())}
@@ -2090,7 +2212,9 @@ export function CanvasProperties({
                       />
                     </div>
                     <div className="space-y-1">
-                      <Label className="text-xs text-muted-foreground">Sample Value</Label>
+                      <Label className="text-xs text-muted-foreground">
+                        Sample Value
+                      </Label>
                       <Input
                         value={newVarVal}
                         onChange={(e) => setNewVarVal(e.target.value)}
@@ -2241,7 +2365,8 @@ function getLayerMeta(type: string): {
         title: "Progress Bar Layer",
         description:
           "Visual indicator supporting linear bars, circular rings, and step segments.",
-        docsPage: "https://docs.kitebot.io/image-generation/layers#progress-bar",
+        docsPage:
+          "https://docs.kitebot.io/image-generation/layers#progress-bar",
       };
     case "badge":
       return {
@@ -2279,7 +2404,9 @@ function CornerRadiusControl({
     <div className="space-y-1.5">
       <div className="flex items-center justify-between">
         <Label className="text-xs text-muted-foreground">Corner Radius</Label>
-        <span className="text-xs text-muted-foreground font-mono">{value || 0}px</span>
+        <span className="text-xs text-muted-foreground font-mono">
+          {value || 0}px
+        </span>
       </div>
       <div className="flex items-center gap-3">
         <input
@@ -2316,14 +2443,19 @@ function BorderControls({
       <div className="flex items-center justify-between">
         <div>
           <Label className="text-xs font-medium text-foreground">Border</Label>
-          <div className="text-[11px] text-muted-foreground">Add an outline around this element</div>
+          <div className="text-[11px] text-muted-foreground">
+            Add an outline around this element
+          </div>
         </div>
         <Switch
           checked={hasBorder}
           onCheckedChange={(checked) => {
             if (checked) {
               onUpdate({
-                border_width: layer.border_width && layer.border_width > 0 ? layer.border_width : 2,
+                border_width:
+                  layer.border_width && layer.border_width > 0
+                    ? layer.border_width
+                    : 2,
                 border_color: layer.border_color || "#3f4147",
               });
             } else {
@@ -2338,7 +2470,9 @@ function BorderControls({
           <div className="space-y-1.5">
             <div className="flex items-center justify-between">
               <Label className="text-xs text-muted-foreground">Width</Label>
-              <span className="text-xs text-muted-foreground font-mono">{layer.border_width || 0}px</span>
+              <span className="text-xs text-muted-foreground font-mono">
+                {layer.border_width || 0}px
+              </span>
             </div>
             <div className="flex items-center gap-3">
               <input
@@ -2347,7 +2481,9 @@ function BorderControls({
                 max={24}
                 step={1}
                 value={layer.border_width || 2}
-                onChange={(e) => onUpdate({ border_width: parseInt(e.target.value) || 1 })}
+                onChange={(e) =>
+                  onUpdate({ border_width: parseInt(e.target.value) || 1 })
+                }
                 className="flex-1 accent-primary h-2 bg-muted rounded cursor-pointer"
               />
               <NumberInput
@@ -2360,7 +2496,9 @@ function BorderControls({
             </div>
           </div>
           <div className="space-y-1.5">
-            <Label className="text-xs text-muted-foreground">Border Color</Label>
+            <Label className="text-xs text-muted-foreground">
+              Border Color
+            </Label>
             <ColorInput
               value={layer.border_color || "#3f4147"}
               onChange={(border_color) => onUpdate({ border_color })}
@@ -2370,7 +2508,9 @@ function BorderControls({
 
           {layer.type === "image" && (
             <div className="space-y-1.5">
-              <Label className="text-xs text-muted-foreground">Border Style</Label>
+              <Label className="text-xs text-muted-foreground">
+                Border Style
+              </Label>
               <Select
                 value={layer.border_mode || "silhouette"}
                 onValueChange={(val) => onUpdate({ border_mode: val })}
@@ -2407,15 +2547,22 @@ function ShadowControls({
     <div className="space-y-3 p-3 rounded-lg border border-border/50 bg-muted/20">
       <div className="flex items-center justify-between">
         <div>
-          <Label className="text-xs font-medium text-foreground">Drop Shadow</Label>
-          <div className="text-[11px] text-muted-foreground">Soft shadow cast beneath this layer</div>
+          <Label className="text-xs font-medium text-foreground">
+            Drop Shadow
+          </Label>
+          <div className="text-[11px] text-muted-foreground">
+            Soft shadow cast beneath this layer
+          </div>
         </div>
         <Switch
           checked={hasShadow}
           onCheckedChange={(checked) => {
             if (checked) {
               onUpdate({
-                shadow_blur: layer.shadow_blur && layer.shadow_blur > 0 ? layer.shadow_blur : 8,
+                shadow_blur:
+                  layer.shadow_blur && layer.shadow_blur > 0
+                    ? layer.shadow_blur
+                    : 8,
                 shadow_color: layer.shadow_color || "rgba(0, 0, 0, 0.5)",
               });
             } else {
@@ -2429,8 +2576,12 @@ function ShadowControls({
         <div className="pt-2 border-t border-border/40 space-y-3">
           <div className="space-y-1.5">
             <div className="flex items-center justify-between">
-              <Label className="text-xs text-muted-foreground">Blur Radius</Label>
-              <span className="text-xs text-muted-foreground font-mono">{layer.shadow_blur || 0}px</span>
+              <Label className="text-xs text-muted-foreground">
+                Blur Radius
+              </Label>
+              <span className="text-xs text-muted-foreground font-mono">
+                {layer.shadow_blur || 0}px
+              </span>
             </div>
             <div className="flex items-center gap-3">
               <input
@@ -2439,7 +2590,9 @@ function ShadowControls({
                 max={40}
                 step={1}
                 value={layer.shadow_blur || 8}
-                onChange={(e) => onUpdate({ shadow_blur: parseInt(e.target.value) || 1 })}
+                onChange={(e) =>
+                  onUpdate({ shadow_blur: parseInt(e.target.value) || 1 })
+                }
                 className="flex-1 accent-primary h-2 bg-muted rounded cursor-pointer"
               />
               <NumberInput
@@ -2452,7 +2605,9 @@ function ShadowControls({
             </div>
           </div>
           <div className="space-y-1.5">
-            <Label className="text-xs text-muted-foreground">Shadow Color</Label>
+            <Label className="text-xs text-muted-foreground">
+              Shadow Color
+            </Label>
             <ColorInput
               value={layer.shadow_color || "rgba(0, 0, 0, 0.5)"}
               onChange={(shadow_color) => onUpdate({ shadow_color })}
@@ -2462,7 +2617,9 @@ function ShadowControls({
 
           {layer.type === "image" && (
             <div className="space-y-1.5">
-              <Label className="text-xs text-muted-foreground">Shadow Style</Label>
+              <Label className="text-xs text-muted-foreground">
+                Shadow Style
+              </Label>
               <Select
                 value={layer.shadow_mode || "silhouette"}
                 onValueChange={(val) => onUpdate({ shadow_mode: val })}
@@ -2499,15 +2656,22 @@ function BackdropBlurControls({
     <div className="space-y-3 p-3 rounded-lg border border-border/50 bg-muted/20">
       <div className="flex items-center justify-between">
         <div>
-          <Label className="text-xs font-medium text-foreground">Backdrop Blur</Label>
-          <div className="text-[11px] text-muted-foreground">Glassmorphism frosted background</div>
+          <Label className="text-xs font-medium text-foreground">
+            Backdrop Blur
+          </Label>
+          <div className="text-[11px] text-muted-foreground">
+            Glassmorphism frosted background
+          </div>
         </div>
         <Switch
           checked={hasBlur}
           onCheckedChange={(checked) => {
             if (checked) {
               onUpdate({
-                backdrop_blur: layer.backdrop_blur && layer.backdrop_blur > 0 ? layer.backdrop_blur : 16,
+                backdrop_blur:
+                  layer.backdrop_blur && layer.backdrop_blur > 0
+                    ? layer.backdrop_blur
+                    : 16,
                 border_width: layer.border_width || 1,
                 border_color: layer.border_color || "rgba(255, 255, 255, 0.2)",
               });
@@ -2521,8 +2685,12 @@ function BackdropBlurControls({
       {hasBlur && (
         <div className="pt-2 border-t border-border/40 space-y-1.5">
           <div className="flex items-center justify-between">
-            <Label className="text-xs text-muted-foreground">Blur Intensity</Label>
-            <span className="text-xs text-muted-foreground font-mono">{layer.backdrop_blur || 0}px</span>
+            <Label className="text-xs text-muted-foreground">
+              Blur Intensity
+            </Label>
+            <span className="text-xs text-muted-foreground font-mono">
+              {layer.backdrop_blur || 0}px
+            </span>
           </div>
           <div className="flex items-center gap-3">
             <input
@@ -2531,7 +2699,9 @@ function BackdropBlurControls({
               max={40}
               step={1}
               value={layer.backdrop_blur || 12}
-              onChange={(e) => onUpdate({ backdrop_blur: parseInt(e.target.value) || 1 })}
+              onChange={(e) =>
+                onUpdate({ backdrop_blur: parseInt(e.target.value) || 1 })
+              }
               className="flex-1 accent-primary h-2 bg-muted rounded cursor-pointer"
             />
             <NumberInput
@@ -2560,8 +2730,12 @@ function LayerBlurControls({
     <div className="space-y-3 p-3 rounded-lg border border-border/50 bg-muted/20">
       <div className="flex items-center justify-between">
         <div>
-          <Label className="text-xs font-medium text-foreground">Layer Blur</Label>
-          <div className="text-[11px] text-muted-foreground">Gaussian blur on this element</div>
+          <Label className="text-xs font-medium text-foreground">
+            Layer Blur
+          </Label>
+          <div className="text-[11px] text-muted-foreground">
+            Gaussian blur on this element
+          </div>
         </div>
         <Switch
           checked={hasBlur}
@@ -2579,7 +2753,9 @@ function LayerBlurControls({
         <div className="pt-2 border-t border-border/40 space-y-1.5">
           <div className="flex items-center justify-between">
             <Label className="text-xs text-muted-foreground">Blur Radius</Label>
-            <span className="text-xs text-muted-foreground font-mono">{layer.blur || 0}px</span>
+            <span className="text-xs text-muted-foreground font-mono">
+              {layer.blur || 0}px
+            </span>
           </div>
           <div className="flex items-center gap-3">
             <input
@@ -2588,7 +2764,9 @@ function LayerBlurControls({
               max={60}
               step={1}
               value={layer.blur || 8}
-              onChange={(e) => onUpdate({ blur: parseInt(e.target.value) || 1 })}
+              onChange={(e) =>
+                onUpdate({ blur: parseInt(e.target.value) || 1 })
+              }
               className="flex-1 accent-primary h-2 bg-muted rounded cursor-pointer"
             />
             <NumberInput
@@ -2617,15 +2795,22 @@ function TextOutlineControls({
     <div className="space-y-3 p-3 rounded-lg border border-border/50 bg-muted/20">
       <div className="flex items-center justify-between">
         <div>
-          <Label className="text-xs font-medium text-foreground">Text Outline</Label>
-          <div className="text-[11px] text-muted-foreground">Contour stroke around text letters</div>
+          <Label className="text-xs font-medium text-foreground">
+            Text Outline
+          </Label>
+          <div className="text-[11px] text-muted-foreground">
+            Contour stroke around text letters
+          </div>
         </div>
         <Switch
           checked={hasOutline}
           onCheckedChange={(checked) => {
             if (checked) {
               onUpdate({
-                stroke_width: layer.stroke_width && layer.stroke_width > 0 ? layer.stroke_width : 2,
+                stroke_width:
+                  layer.stroke_width && layer.stroke_width > 0
+                    ? layer.stroke_width
+                    : 2,
                 stroke_color: layer.stroke_color || "#000000",
               });
             } else {
@@ -2639,8 +2824,12 @@ function TextOutlineControls({
         <div className="pt-2 border-t border-border/40 space-y-3">
           <div className="space-y-1.5">
             <div className="flex items-center justify-between">
-              <Label className="text-xs text-muted-foreground">Stroke Width</Label>
-              <span className="text-xs text-muted-foreground font-mono">{layer.stroke_width || 0}px</span>
+              <Label className="text-xs text-muted-foreground">
+                Stroke Width
+              </Label>
+              <span className="text-xs text-muted-foreground font-mono">
+                {layer.stroke_width || 0}px
+              </span>
             </div>
             <div className="flex items-center gap-3">
               <input
@@ -2649,7 +2838,9 @@ function TextOutlineControls({
                 max={12}
                 step={1}
                 value={layer.stroke_width || 2}
-                onChange={(e) => onUpdate({ stroke_width: parseInt(e.target.value) || 1 })}
+                onChange={(e) =>
+                  onUpdate({ stroke_width: parseInt(e.target.value) || 1 })
+                }
                 className="flex-1 accent-primary h-2 bg-muted rounded cursor-pointer"
               />
               <NumberInput
@@ -2662,7 +2853,9 @@ function TextOutlineControls({
             </div>
           </div>
           <div className="space-y-1.5">
-            <Label className="text-xs text-muted-foreground">Outline Color</Label>
+            <Label className="text-xs text-muted-foreground">
+              Outline Color
+            </Label>
             <ColorInput
               value={layer.stroke_color || "#000000"}
               onChange={(stroke_color) => onUpdate({ stroke_color })}
@@ -2687,8 +2880,12 @@ function DiscordStatusControls({
     <div className="space-y-3 p-3 rounded-lg border border-border/50 bg-muted/20">
       <div className="flex items-center justify-between">
         <div>
-          <Label className="text-xs font-medium text-foreground">Discord Status Dot</Label>
-          <div className="text-[11px] text-muted-foreground">Authentic status cutout icon on corner</div>
+          <Label className="text-xs font-medium text-foreground">
+            Discord Status Dot
+          </Label>
+          <div className="text-[11px] text-muted-foreground">
+            Authentic status cutout icon on corner
+          </div>
         </div>
         <Switch
           checked={hasStatus}
@@ -2718,7 +2915,9 @@ function DiscordStatusControls({
               <SelectItem value="dnd">Do Not Disturb (Bar)</SelectItem>
               <SelectItem value="offline">Offline / Invisible</SelectItem>
               <SelectItem value="streaming">Streaming</SelectItem>
-              <SelectItem value="{{status}}">Dynamic User Status ({"{{status}}"})</SelectItem>
+              <SelectItem value="{{status}}">
+                Dynamic User Status ({"{{status}}"})
+              </SelectItem>
             </SelectContent>
           </Select>
         </div>
@@ -2765,8 +2964,12 @@ function DiscordAvatarDecorControls({
     <div className="space-y-3 p-3 rounded-lg border border-border/50 bg-muted/20">
       <div className="flex items-center justify-between">
         <div>
-          <Label className="text-xs font-medium text-foreground">Discord Avatar Decoration</Label>
-          <div className="text-[11px] text-muted-foreground">Equipped Discord frame or collectible decor</div>
+          <Label className="text-xs font-medium text-foreground">
+            Discord Avatar Decoration
+          </Label>
+          <div className="text-[11px] text-muted-foreground">
+            Equipped Discord frame or collectible decor
+          </div>
         </div>
         <Switch
           checked={hasDecor}
@@ -2785,7 +2988,9 @@ function DiscordAvatarDecorControls({
 
       {hasDecor && (
         <div className="pt-2 border-t border-border/40 space-y-2">
-          <Label className="text-xs text-muted-foreground">Decoration Asset / Preset</Label>
+          <Label className="text-xs text-muted-foreground">
+            Decoration Asset / Preset
+          </Label>
           <Select
             value={selectValue}
             onValueChange={(val: string) => {
@@ -2836,7 +3041,9 @@ function TransformControls({
 }) {
   return (
     <div className="space-y-3">
-      <Label className="text-xs font-medium text-foreground">Transform & Dimensions</Label>
+      <Label className="text-xs font-medium text-foreground">
+        Transform & Dimensions
+      </Label>
       <div className="grid grid-cols-2 gap-3">
         <div className="space-y-1.5">
           <Label className="text-xs text-muted-foreground">X (px)</Label>
@@ -2872,8 +3079,12 @@ function TransformControls({
         </div>
         <div className="space-y-1.5 col-span-2">
           <div className="flex items-center justify-between">
-            <Label className="text-xs text-muted-foreground">Rotation (°)</Label>
-            <span className="text-xs text-muted-foreground font-mono">{layer.rotation || 0}°</span>
+            <Label className="text-xs text-muted-foreground">
+              Rotation (°)
+            </Label>
+            <span className="text-xs text-muted-foreground font-mono">
+              {layer.rotation || 0}°
+            </span>
           </div>
           <div className="flex items-center gap-3">
             <input
@@ -2882,7 +3093,9 @@ function TransformControls({
               max={180}
               step={1}
               value={layer.rotation || 0}
-              onChange={(e) => onUpdate({ rotation: parseFloat(e.target.value) || 0 })}
+              onChange={(e) =>
+                onUpdate({ rotation: parseFloat(e.target.value) || 0 })
+              }
               className="flex-1 accent-primary h-2 bg-muted rounded cursor-pointer"
             />
             <NumberInput
@@ -2917,11 +3130,14 @@ export function LayerProperties({
   const renameLayerId = useImageEditorStore((s) => s.renameLayerId);
   const [showAdvanced, setShowAdvanced] = useState(false);
 
+  // Hooks run before the early return, React needs the same ones on every
+  // render, also once the layer is deleted.
+  const colorPanel = useColorPanel();
+
   const layer = template.data.layers.find((l: Layer) => l.id === layerId);
 
   if (!layer) return null;
 
-  const colorPanel = useColorPanel();
   const tmplSlug =
     (template.name || "image")
       .toLowerCase()
@@ -2991,7 +3207,9 @@ export function LayerProperties({
             <div className="flex items-center space-x-2">
               <Input
                 value={layer.name}
-                onChange={(e) => updateLayer(layer.id, { name: e.target.value })}
+                onChange={(e) =>
+                  updateLayer(layer.id, { name: e.target.value })
+                }
                 className="flex-1"
                 placeholder="Layer name"
               />
@@ -3050,7 +3268,9 @@ export function LayerProperties({
                   min={0}
                   max={100}
                   value={Math.round((layer.opacity ?? 1) * 100)}
-                  onChange={(val) => updateLayer(layer.id, { opacity: val / 100 })}
+                  onChange={(val) =>
+                    updateLayer(layer.id, { opacity: val / 100 })
+                  }
                   className="w-16 h-8 text-xs font-mono text-center"
                 />
               </div>
@@ -3099,7 +3319,9 @@ export function LayerProperties({
                     min={6}
                     max={300}
                     value={layer.font_size || 16}
-                    onChange={(val) => updateLayer(layer.id, { font_size: val })}
+                    onChange={(val) =>
+                      updateLayer(layer.id, { font_size: val })
+                    }
                   />
                 </div>
               </div>
@@ -3163,17 +3385,63 @@ export function LayerProperties({
                       {/* 3x3 Grid Pad */}
                       <div className="grid grid-cols-3 gap-1 p-1 bg-muted/40 rounded-md border border-border/50 shrink-0">
                         {[
-                          { h: "left", v: "top", label: "Top Left", arrow: "↖" },
-                          { h: "center", v: "top", label: "Top Middle", arrow: "↑" },
-                          { h: "right", v: "top", label: "Top Right", arrow: "↗" },
-                          { h: "left", v: "middle", label: "Middle Left", arrow: "←" },
-                          { h: "center", v: "middle", label: "Center", arrow: "•" },
-                          { h: "right", v: "middle", label: "Middle Right", arrow: "→" },
-                          { h: "left", v: "bottom", label: "Bottom Left", arrow: "↙" },
-                          { h: "center", v: "bottom", label: "Bottom Middle", arrow: "↓" },
-                          { h: "right", v: "bottom", label: "Bottom Right", arrow: "↘" },
+                          {
+                            h: "left",
+                            v: "top",
+                            label: "Top Left",
+                            arrow: "↖",
+                          },
+                          {
+                            h: "center",
+                            v: "top",
+                            label: "Top Middle",
+                            arrow: "↑",
+                          },
+                          {
+                            h: "right",
+                            v: "top",
+                            label: "Top Right",
+                            arrow: "↗",
+                          },
+                          {
+                            h: "left",
+                            v: "middle",
+                            label: "Middle Left",
+                            arrow: "←",
+                          },
+                          {
+                            h: "center",
+                            v: "middle",
+                            label: "Center",
+                            arrow: "•",
+                          },
+                          {
+                            h: "right",
+                            v: "middle",
+                            label: "Middle Right",
+                            arrow: "→",
+                          },
+                          {
+                            h: "left",
+                            v: "bottom",
+                            label: "Bottom Left",
+                            arrow: "↙",
+                          },
+                          {
+                            h: "center",
+                            v: "bottom",
+                            label: "Bottom Middle",
+                            arrow: "↓",
+                          },
+                          {
+                            h: "right",
+                            v: "bottom",
+                            label: "Bottom Right",
+                            arrow: "↘",
+                          },
                         ].map((pos) => {
-                          const isSelected = hAlign === pos.h && vAlign === pos.v;
+                          const isSelected =
+                            hAlign === pos.h && vAlign === pos.v;
                           return (
                             <button
                               key={`${pos.v}-${pos.h}`}
@@ -3215,14 +3483,28 @@ export function LayerProperties({
                           </SelectTrigger>
                           <SelectContent>
                             <SelectItem value="top-left">Top Left</SelectItem>
-                            <SelectItem value="top-center">Top Middle</SelectItem>
+                            <SelectItem value="top-center">
+                              Top Middle
+                            </SelectItem>
                             <SelectItem value="top-right">Top Right</SelectItem>
-                            <SelectItem value="middle-left">Middle Left</SelectItem>
-                            <SelectItem value="middle-center">Center</SelectItem>
-                            <SelectItem value="middle-right">Middle Right</SelectItem>
-                            <SelectItem value="bottom-left">Bottom Left</SelectItem>
-                            <SelectItem value="bottom-center">Bottom Middle</SelectItem>
-                            <SelectItem value="bottom-right">Bottom Right</SelectItem>
+                            <SelectItem value="middle-left">
+                              Middle Left
+                            </SelectItem>
+                            <SelectItem value="middle-center">
+                              Center
+                            </SelectItem>
+                            <SelectItem value="middle-right">
+                              Middle Right
+                            </SelectItem>
+                            <SelectItem value="bottom-left">
+                              Bottom Left
+                            </SelectItem>
+                            <SelectItem value="bottom-center">
+                              Bottom Middle
+                            </SelectItem>
+                            <SelectItem value="bottom-right">
+                              Bottom Right
+                            </SelectItem>
                           </SelectContent>
                         </Select>
                         <div className="text-[11px] text-muted-foreground">
@@ -3301,7 +3583,9 @@ export function LayerProperties({
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="cover">Cover (Crop to fill)</SelectItem>
-                    <SelectItem value="contain">Contain (Fit inside)</SelectItem>
+                    <SelectItem value="contain">
+                      Contain (Fit inside)
+                    </SelectItem>
                     <SelectItem value="fill">Fill (Stretch)</SelectItem>
                   </SelectContent>
                 </Select>
@@ -3309,7 +3593,9 @@ export function LayerProperties({
 
               <CornerRadiusControl
                 value={layer.border_radius || 0}
-                onChange={(border_radius) => updateLayer(layer.id, { border_radius })}
+                onChange={(border_radius) =>
+                  updateLayer(layer.id, { border_radius })
+                }
                 max={150}
               />
             </div>
@@ -3389,10 +3675,10 @@ export function LayerProperties({
                     ? false
                     : Boolean(
                         layer.fill_type === "gradient" ||
-                        layer.fill_type === "linear-gradient" ||
-                        (!layer.fill_type &&
-                          layer.gradient?.stops &&
-                          layer.gradient.stops.length > 0)
+                          layer.fill_type === "linear-gradient" ||
+                          (!layer.fill_type &&
+                            layer.gradient?.stops &&
+                            layer.gradient.stops.length > 0)
                       );
                 return (
                   <>
@@ -3472,9 +3758,7 @@ export function LayerProperties({
                             })
                           }
                           placeholder={
-                            layer.type === "background"
-                              ? "#1e1f22"
-                              : "#2b2d31"
+                            layer.type === "background" ? "#1e1f22" : "#2b2d31"
                           }
                         />
                       </div>
@@ -3597,7 +3881,9 @@ export function LayerProperties({
                 layer.shape_type !== "diamond" && (
                   <CornerRadiusControl
                     value={layer.border_radius || 0}
-                    onChange={(border_radius) => updateLayer(layer.id, { border_radius })}
+                    onChange={(border_radius) =>
+                      updateLayer(layer.id, { border_radius })
+                    }
                     max={120}
                   />
                 )}
@@ -3746,7 +4032,8 @@ export function LayerProperties({
                           </Label>
                           <ColorInput
                             value={
-                              layer.fill_gradient?.stops?.[0]?.color || "#5865F2"
+                              layer.fill_gradient?.stops?.[0]?.color ||
+                              "#5865F2"
                             }
                             onChange={(color) => {
                               const stops = [
@@ -3773,7 +4060,8 @@ export function LayerProperties({
                           </Label>
                           <ColorInput
                             value={
-                              layer.fill_gradient?.stops?.[1]?.color || "#eb459e"
+                              layer.fill_gradient?.stops?.[1]?.color ||
+                              "#eb459e"
                             }
                             onChange={(color) => {
                               const stops = [
@@ -3883,7 +4171,9 @@ export function LayerProperties({
 
               <CornerRadiusControl
                 value={layer.border_radius || 0}
-                onChange={(border_radius) => updateLayer(layer.id, { border_radius })}
+                onChange={(border_radius) =>
+                  updateLayer(layer.id, { border_radius })
+                }
                 max={40}
               />
             </div>
@@ -3933,7 +4223,9 @@ export function LayerProperties({
 
               <CornerRadiusControl
                 value={layer.border_radius || 6}
-                onChange={(border_radius) => updateLayer(layer.id, { border_radius })}
+                onChange={(border_radius) =>
+                  updateLayer(layer.id, { border_radius })
+                }
                 max={40}
               />
             </div>
@@ -3999,7 +4291,11 @@ export function LayerProperties({
           >
             <div className="flex items-center space-x-2">
               <CollapsibleTrigger asChild>
-                <Button variant="ghost" size="sm" className="space-x-2 -ml-2 font-medium">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="space-x-2 -ml-2 font-medium"
+                >
                   {showAdvanced ? (
                     <ChevronDownIcon className="h-4 w-4" />
                   ) : (

@@ -3,7 +3,9 @@ package flow
 import (
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"regexp"
+	"sort"
 	"strings"
 
 	"github.com/kitecloud/kite/kite-service/pkg/image"
@@ -14,7 +16,18 @@ var (
 	reEmptyJSONComma   = regexp.MustCompile(`:\s*,`)
 	reEmptyJSONBrace   = regexp.MustCompile(`:\s*}`)
 	reEmptyJSONBracket = regexp.MustCompile(`:\s*\]`)
+
+	// reImagePlaceholder finds the {{placeholders}} of an image template.
+	reImagePlaceholder = regexp.MustCompile(`\{\{\s*([^{}]+?)\s*\}\}`)
 )
+
+// maxImagePlaceholders bounds how many placeholders of a template are filled
+// in from the flow, like {{user.username}} or {{guild.name}}.
+const maxImagePlaceholders = 50
+
+// maxImageAttachmentBytes is the largest image the block sends, Discord
+// refuses bigger files from most bots.
+const maxImageAttachmentBytes = 8 * 1024 * 1024
 
 func sanitizeJSONVariables(s string) string {
 	s = reEmptyJSONComma.ReplaceAllString(s, ": null,")
@@ -31,7 +44,7 @@ func init() {
 
 func executeActionImageGenerate(n *CompiledFlowNode, ctx *FlowContext) error {
 	if n.Data.ImageTemplateID == "" {
-		return &FlowError{Message: "image template ID is required"}
+		return &FlowError{Code: FlowNodeErrorInvalidSetting, Message: "image template ID is required"}
 	}
 
 	tmplID, err := ctx.EvalTemplate(n.Data.ImageTemplateID)
@@ -44,29 +57,18 @@ func executeActionImageGenerate(n *CompiledFlowNode, ctx *FlowContext) error {
 		return fmt.Errorf("failed to load image template: %w", err)
 	}
 	if tmpl == nil {
-		return &FlowError{Message: fmt.Sprintf("image template %q not found", tmplID.String())}
+		return &FlowError{
+			Code:    FlowNodeErrorInvalidSetting,
+			Message: fmt.Sprintf("image template %q doesn't exist, it may have been deleted", tmplID.String()),
+		}
 	}
 
+	// The template's sample data is only for previews in the editor, real
+	// images only show what the flow gives them.
 	vars := make(map[string]any)
 
-	// Seed with default sample data from template as baseline fallbacks
-	if tmpl.SampleData != nil {
-		for k, v := range tmpl.SampleData {
-			vars[k] = v
-		}
-	}
-
-	// Add ambient flow environment context (user, guild, channel, etc.)
-	if ctx.EvalCtx.Env != nil {
-		for k, v := range ctx.EvalCtx.Env {
-			if _, exists := vars[k]; !exists {
-				vars[k] = v
-			}
-		}
-	}
-
 	setVar := func(k string, val any) {
-		if val == nil || fmt.Sprint(val) == "" {
+		if val == nil {
 			return
 		}
 		cleanK := strings.Trim(k, "{} ")
@@ -119,19 +121,34 @@ func executeActionImageGenerate(n *CompiledFlowNode, ctx *FlowContext) error {
 		}
 	}
 
+	// Placeholders of the template that are Kite placeholders, like
+	// {{user.username}} or {{guild.name}}, are filled in from the flow. The
+	// variables of the block are set after, so they take precedence.
+	for _, key := range templatePlaceholders(&tmpl.Data) {
+		val, err := ctx.EvalTemplate("{{" + key + "}}")
+		if err != nil || val.IsNil() {
+			continue
+		}
+		// Placeholders that aren't Kite's can come back as they are written.
+		if s := val.String(); s != "" && !strings.Contains(s, "{{") {
+			setVar(key, s)
+		}
+	}
+
 	if n.Data.ImageVariables != "" {
 		var rawMap map[string]any
 		if err := json.Unmarshal([]byte(n.Data.ImageVariables), &rawMap); err == nil {
-			for k, v := range rawMap {
-				strVal := fmt.Sprint(v)
-				if strings.Contains(strVal, "{{") || strings.Contains(strVal, "{") {
+			for _, k := range sortedImageVarKeys(rawMap) {
+				v := rawMap[k]
+				strVal, isString := v.(string)
+				if isString && strings.Contains(strVal, "{") {
 					evaluated, err := ctx.EvalTemplate(strVal)
 					if err == nil {
 						setVar(k, evaluated.String())
 					} else {
 						setVar(k, v)
 					}
-				} else if v != nil && strVal != "" {
+				} else {
 					setVar(k, v)
 				}
 			}
@@ -140,8 +157,8 @@ func executeActionImageGenerate(n *CompiledFlowNode, ctx *FlowContext) error {
 			if err == nil {
 				val := evaluated.JSONValue()
 				if m, ok := val.(map[string]any); ok {
-					for k, v := range m {
-						setVar(k, v)
+					for _, k := range sortedImageVarKeys(m) {
+						setVar(k, m[k])
 					}
 				} else {
 					rawStr := evaluated.String()
@@ -149,8 +166,8 @@ func executeActionImageGenerate(n *CompiledFlowNode, ctx *FlowContext) error {
 						sanitized := sanitizeJSONVariables(rawStr)
 						var fallbackMap map[string]any
 						if err := json.Unmarshal([]byte(sanitized), &fallbackMap); err == nil {
-							for k, v := range fallbackMap {
-								setVar(k, v)
+							for _, k := range sortedImageVarKeys(fallbackMap) {
+								setVar(k, fallbackMap[k])
 							}
 						}
 					}
@@ -159,19 +176,32 @@ func executeActionImageGenerate(n *CompiledFlowNode, ctx *FlowContext) error {
 		}
 	}
 
-	// Deep copy layers so in-memory cached template data is never mutated
-	renderLayers := make([]image.Layer, len(tmpl.Data.Layers))
-	copy(renderLayers, tmpl.Data.Layers)
+	// Rendering doesn't change the layers, the slice is copied so it never
+	// shares a backing array with the template if that ever changes.
 	renderData := tmpl.Data
-	renderData.Layers = renderLayers
+	renderData.Layers = append([]image.Layer(nil), tmpl.Data.Layers...)
 
-	imgBytes, ext, err := image.RenderImage(tmpl.Width, tmpl.Height, tmpl.Format, &renderData, vars)
+	imgBytes, ext, err := image.RenderImageContext(ctx, tmpl.Width, tmpl.Height, tmpl.Format, &renderData, vars)
 	if err != nil {
 		return fmt.Errorf("failed to render image: %w", err)
 	}
+	if len(imgBytes) > maxImageAttachmentBytes {
+		return &FlowError{
+			Code:    FlowNodeErrorInvalidSetting,
+			Message: fmt.Sprintf("the image is %.1f MB, which is too big to send, make the template smaller or use JPEG", float64(len(imgBytes))/1024/1024),
+		}
+	}
 
+	// A block in a loop makes an image each time, each gets its own name so
+	// they don't replace each other.
 	filename := fmt.Sprintf("image_%s.%s", n.ID, ext)
-	attachmentURI := fmt.Sprintf("attachment://%s", filename)
+	for i := 2; ; i++ {
+		if _, exists := ctx.GetAttachment(filename); !exists {
+			break
+		}
+		filename = fmt.Sprintf("image_%s_%d.%s", n.ID, i, ext)
+	}
+	attachmentURI := AttachmentURIPrefix + filename
 	ctx.StoreAttachment(filename, imgBytes)
 
 	resultMap := map[string]thing.Thing{
@@ -184,4 +214,56 @@ func executeActionImageGenerate(n *CompiledFlowNode, ctx *FlowContext) error {
 
 	ctx.StoreNodeResult(n, thing.NewObject(resultMap))
 	return n.ExecuteChildren(ctx)
+}
+
+// templatePlaceholders returns the {{placeholders}} the layers of a template
+// use, in a stable order.
+func templatePlaceholders(data *image.ImageData) []string {
+	seen := make(map[string]bool)
+	var keys []string
+	for _, layer := range data.Layers {
+		collectStrings(reflect.ValueOf(layer), func(s string) {
+			for _, m := range reImagePlaceholder.FindAllStringSubmatch(s, -1) {
+				key := strings.TrimSpace(m[1])
+				if key == "" || seen[key] || len(keys) >= maxImagePlaceholders {
+					continue
+				}
+				seen[key] = true
+				keys = append(keys, key)
+			}
+		})
+	}
+	return keys
+}
+
+// collectStrings calls fn with every string in v, following structs,
+// pointers and slices.
+func collectStrings(v reflect.Value, fn func(string)) {
+	switch v.Kind() {
+	case reflect.String:
+		fn(v.String())
+	case reflect.Pointer, reflect.Interface:
+		if !v.IsNil() {
+			collectStrings(v.Elem(), fn)
+		}
+	case reflect.Struct:
+		for i := 0; i < v.NumField(); i++ {
+			if v.Type().Field(i).IsExported() {
+				collectStrings(v.Field(i), fn)
+			}
+		}
+	case reflect.Slice, reflect.Array:
+		for i := 0; i < v.Len(); i++ {
+			collectStrings(v.Index(i), fn)
+		}
+	}
+}
+
+func sortedImageVarKeys(m map[string]any) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
 }

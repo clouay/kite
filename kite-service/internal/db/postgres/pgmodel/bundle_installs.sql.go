@@ -93,6 +93,7 @@ DELETE FROM bundle_installs b WHERE b.id = $1
     AND NOT EXISTS (SELECT 1 FROM event_listeners WHERE bundle_install_id = b.id)
     AND NOT EXISTS (SELECT 1 FROM messages WHERE bundle_install_id = b.id)
     AND NOT EXISTS (SELECT 1 FROM variables WHERE bundle_install_id = b.id)
+    AND NOT EXISTS (SELECT 1 FROM image_templates WHERE bundle_install_id = b.id)
 `
 
 func (q *Queries) DeleteEmptyBundleInstall(ctx context.Context, id string) error {
@@ -167,7 +168,7 @@ func (q *Queries) GetBundleInstallsByApp(ctx context.Context, appID string) ([]B
 }
 
 const getInstalledCommandsByApp = `-- name: GetInstalledCommandsByApp :many
-SELECT id, name, description, enabled, app_id, bundle_install_id, creator_user_id, flow_source, created_at, updated_at FROM commands WHERE app_id = $1 AND bundle_install_id IS NOT NULL
+SELECT id, name, description, enabled, app_id, bundle_install_id, creator_user_id, flow_source, created_at, updated_at, folder FROM commands WHERE app_id = $1 AND bundle_install_id IS NOT NULL
 `
 
 func (q *Queries) GetInstalledCommandsByApp(ctx context.Context, appID string) ([]Command, error) {
@@ -190,6 +191,7 @@ func (q *Queries) GetInstalledCommandsByApp(ctx context.Context, appID string) (
 			&i.FlowSource,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Folder,
 		); err != nil {
 			return nil, err
 		}
@@ -202,7 +204,7 @@ func (q *Queries) GetInstalledCommandsByApp(ctx context.Context, appID string) (
 }
 
 const getInstalledEventListenersByApp = `-- name: GetInstalledEventListenersByApp :many
-SELECT id, source, type, description, enabled, app_id, bundle_install_id, creator_user_id, filter, flow_source, created_at, updated_at, last_run_at, webhook_secret FROM event_listeners WHERE app_id = $1 AND bundle_install_id IS NOT NULL
+SELECT id, source, type, description, enabled, app_id, bundle_install_id, creator_user_id, filter, flow_source, created_at, updated_at, last_run_at, webhook_secret, folder FROM event_listeners WHERE app_id = $1 AND bundle_install_id IS NOT NULL
 `
 
 func (q *Queries) GetInstalledEventListenersByApp(ctx context.Context, appID string) ([]EventListener, error) {
@@ -229,6 +231,45 @@ func (q *Queries) GetInstalledEventListenersByApp(ctx context.Context, appID str
 			&i.UpdatedAt,
 			&i.LastRunAt,
 			&i.WebhookSecret,
+			&i.Folder,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getInstalledImageTemplatesByApp = `-- name: GetInstalledImageTemplatesByApp :many
+SELECT id, app_id, name, description, creator_user_id, bundle_install_id, width, height, format, data, sample_data, created_at, updated_at FROM image_templates WHERE app_id = $1 AND bundle_install_id IS NOT NULL
+`
+
+func (q *Queries) GetInstalledImageTemplatesByApp(ctx context.Context, appID string) ([]ImageTemplate, error) {
+	rows, err := q.db.Query(ctx, getInstalledImageTemplatesByApp, appID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ImageTemplate
+	for rows.Next() {
+		var i ImageTemplate
+		if err := rows.Scan(
+			&i.ID,
+			&i.AppID,
+			&i.Name,
+			&i.Description,
+			&i.CreatorUserID,
+			&i.BundleInstallID,
+			&i.Width,
+			&i.Height,
+			&i.Format,
+			&i.Data,
+			&i.SampleData,
+			&i.CreatedAt,
+			&i.UpdatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -241,7 +282,7 @@ func (q *Queries) GetInstalledEventListenersByApp(ctx context.Context, appID str
 }
 
 const getInstalledMessagesByApp = `-- name: GetInstalledMessagesByApp :many
-SELECT id, name, description, data, flow_sources, app_id, bundle_install_id, creator_user_id, created_at, updated_at FROM messages WHERE app_id = $1 AND bundle_install_id IS NOT NULL
+SELECT id, name, description, data, flow_sources, app_id, bundle_install_id, creator_user_id, created_at, updated_at, folder FROM messages WHERE app_id = $1 AND bundle_install_id IS NOT NULL
 `
 
 func (q *Queries) GetInstalledMessagesByApp(ctx context.Context, appID string) ([]Message, error) {
@@ -264,6 +305,7 @@ func (q *Queries) GetInstalledMessagesByApp(ctx context.Context, appID string) (
 			&i.CreatorUserID,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Folder,
 		); err != nil {
 			return nil, err
 		}

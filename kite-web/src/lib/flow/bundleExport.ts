@@ -14,6 +14,8 @@ export type ExportedBundle = {
     description: string;
     icon: LucideIcon;
     context: FlowContextType;
+    // The source of an event listener, like "schedule". Commands have none.
+    source?: string;
     flow: FlowData;
   }[];
   // Message templates and variables are always imported, the blocks use them.
@@ -25,6 +27,8 @@ export type ExportedBundle = {
     flowSources: Record<string, FlowData>;
   }[];
   variables: { key: string; name: string; scoped: boolean }[];
+  // Image templates come with the blocks that use them.
+  images: { key: string; name: string }[];
   flows: FlowData[];
 };
 
@@ -57,6 +61,7 @@ export function parseExportedBundle(data: unknown): ExportedBundle | undefined {
         description: String(entryData(l.flow_source).description ?? ""),
         icon: eventSourceName(l.source).icon,
         context: eventFlowContext(l.source),
+        source: l.source,
         flow: l.flow_source as FlowData,
       })),
     ],
@@ -72,6 +77,7 @@ export function parseExportedBundle(data: unknown): ExportedBundle | undefined {
       name: v.name,
       scoped: v.scoped,
     })),
+    images: (bundle.images ?? []).map((i) => ({ key: i.id, name: i.name })),
     flows: [
       ...bundle.commands.map((c) => c.flow_source),
       ...bundle.event_listeners.map((l) => l.flow_source),

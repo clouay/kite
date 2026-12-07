@@ -153,11 +153,10 @@ func TestRenderPNGWithTest2Template(t *testing.T) {
 	}
 }
 
-func TestFetchDiscordAvatar(t *testing.T) {
-	url := "https://cdn.discordapp.com/avatars/1229512532516016149/50dd0eb04f3727738a7b8d35843b08a8.webp"
-	img := fetchOrDecodeImage(url)
+func TestFetchDataURIImage(t *testing.T) {
+	img := fetchOrDecodeImage(testAvatarURI)
 	if img == nil {
-		t.Fatalf("fetchOrDecodeImage returned nil for Discord avatar %s", url)
+		t.Fatalf("fetchOrDecodeImage returned nil for a data URI")
 	}
 	t.Logf("Decoded bounds: %v", img.Bounds())
 }
@@ -176,7 +175,7 @@ func TestAvatarLayerPNG(t *testing.T) {
 		Opacity:  1,
 	}
 	vars := map[string]any{
-		"image_avatar_url": "https://cdn.discordapp.com/avatars/1229512532516016149/50dd0eb04f3727738a7b8d35843b08a8.webp",
+		"image_avatar_url": testAvatarURI,
 	}
 
 	data := &ImageData{
@@ -292,7 +291,7 @@ func TestImagePlaceholderLinking(t *testing.T) {
 
 	// Test with {{imagename.layer.layerfield}} and imagename.layer.layerfield keys
 	vars := map[string]any{
-		"welcome_card.player_name.text": "DiscordHero",
+		"welcome_card.player_name.text":     "DiscordHero",
 		"{{welcome_card.rank_badge.label}}": "VIP Member",
 	}
 
@@ -358,7 +357,7 @@ func TestMultipleBackgroundLayersAndGradientOverlay(t *testing.T) {
 				Width:    800,
 				Height:   400,
 				Visible:  true,
-				ImageURL: "https://cdn.discordapp.com/avatars/1229512532516016149/50dd0eb04f3727738a7b8d35843b08a8.webp",
+				ImageURL: testAvatarURI,
 			},
 			{
 				ID:      "grad-overlay",
@@ -434,7 +433,6 @@ func TestMultipleBackgroundLayersAndGradientOverlay(t *testing.T) {
 	}
 }
 
-
 func TestCanvaFeaturesAndSecurity(t *testing.T) {
 	// 1. SSRF private IP checks
 	privateIPs := []string{"127.0.0.1", "10.0.0.1", "172.16.5.4", "192.168.1.1", "169.254.169.254", "0.0.0.0", "::1"}
@@ -467,11 +465,11 @@ func TestCanvaFeaturesAndSecurity(t *testing.T) {
 				Color: "#111214",
 			},
 			{
-				ID:           "glass-card",
-				Type:         LayerTypeShape,
-				ShapeType:    "rectangle",
-				Visible:      true,
-				X:            40, Y: 30, Width: 720, Height: 240,
+				ID:        "glass-card",
+				Type:      LayerTypeShape,
+				ShapeType: "rectangle",
+				Visible:   true,
+				X:         40, Y: 30, Width: 720, Height: 240,
 				Color:        "rgba(255, 255, 255, 0.08)",
 				BackdropBlur: 8,
 				BorderRadius: 20,
@@ -484,8 +482,8 @@ func TestCanvaFeaturesAndSecurity(t *testing.T) {
 				ShapeType: "hexagon",
 				Visible:   true,
 				X:         70, Y: 70, Width: 120, Height: 120,
-				Rotation:  15,
-				Color:     "#5865F2",
+				Rotation: 15,
+				Color:    "#5865F2",
 			},
 			{
 				ID:            "ring-xp",
@@ -493,10 +491,10 @@ func TestCanvaFeaturesAndSecurity(t *testing.T) {
 				ProgressStyle: "ring",
 				Visible:       true,
 				X:             230, Y: 70, Width: 110, Height: 110,
-				Value:         "75",
-				MaxValue:      "100",
-				FillColor:     "#23a55a",
-				ShowText:      true,
+				Value:     "75",
+				MaxValue:  "100",
+				FillColor: "#23a55a",
+				ShowText:  true,
 			},
 			{
 				ID:            "seg-xp",
@@ -504,16 +502,16 @@ func TestCanvaFeaturesAndSecurity(t *testing.T) {
 				ProgressStyle: "segmented",
 				Visible:       true,
 				X:             370, Y: 180, Width: 320, Height: 22,
-				Value:         "60",
-				MaxValue:      "100",
-				FillColor:     "#5865F2",
-				BorderRadius:  4,
+				Value:        "60",
+				MaxValue:     "100",
+				FillColor:    "#5865F2",
+				BorderRadius: 4,
 			},
 			{
-				ID:            "hero-title",
-				Type:          LayerTypeText,
-				Visible:       true,
-				X:             370, Y: 75, Width: 320, Height: 60,
+				ID:      "hero-title",
+				Type:    LayerTypeText,
+				Visible: true,
+				X:       370, Y: 75, Width: 320, Height: 60,
 				Content:       "SuperLongUsernameThatNeedsAutoFit",
 				FontSize:      36,
 				FontWeight:    "bold",

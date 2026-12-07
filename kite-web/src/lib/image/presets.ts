@@ -24,7 +24,8 @@ export const TEMPLATE_PRESETS: TemplatePreset[] = [
       user: {
         username: "sammy",
         avatar: "https://cdn.discordapp.com/embed/avatars/0.png",
-        avatar_decoration: "https://cdn.discordapp.com/avatar-decoration-presets/a_1005898c6acf56a9ac5010baf444f6fd.png?size=240&passthrough=true",
+        avatar_decoration:
+          "https://cdn.discordapp.com/avatar-decoration-presets/a_1005898c6acf56a9ac5010baf444f6fd.png?size=240&passthrough=true",
       },
       level: 42,
       rank: 3,
@@ -569,7 +570,8 @@ export const TEMPLATE_PRESETS: TemplatePreset[] = [
           width: 550,
           height: 24,
           opacity: 1,
-          content: "You just advanced to Level {{level}} and unlocked a new role:",
+          content:
+            "You just advanced to Level {{level}} and unlocked a new role:",
           font_family: "Inter",
           font_size: 15,
           font_weight: "500",

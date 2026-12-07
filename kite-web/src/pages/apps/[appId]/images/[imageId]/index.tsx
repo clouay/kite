@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Head from "next/head";
 import { useRouter } from "next/router";
 import { useQueryClient } from "@tanstack/react-query";
@@ -19,7 +19,7 @@ export default function AppImageTemplatePage() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const replaceAll = useImageEditorStore((s) => s.replaceAll);
-  const loadedId = useRef<string | null>(null);
+  const [loadedId, setLoadedId] = useState<string | null>(null);
   const [storedHint, setStoredHint] = useState<ImageEditorSkeletonHint | null>(
     null
   );
@@ -76,14 +76,16 @@ export default function AppImageTemplatePage() {
   }, [imageId, cachedHint]);
 
   useEffect(() => {
-    if (template && loadedId.current !== template.id) {
-      loadedId.current = template.id;
+    if (template && loadedId !== template.id) {
       saveImageEditorSkeletonHint(template);
       replaceAll(template);
+      setLoadedId(template.id);
     }
-  }, [template, replaceAll]);
+  }, [template, loadedId, replaceAll]);
 
-  if (!template) {
+  // The store still holds the last opened template until replaceAll ran, the
+  // editor waits for it so it never shows or saves an old copy.
+  if (!template || loadedId !== template.id) {
     return <ImageEditorSkeleton hint={cachedHint || storedHint} />;
   }
 

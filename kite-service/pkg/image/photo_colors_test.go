@@ -1,7 +1,7 @@
 package image
 
 import (
-	"os"
+	"context"
 	"testing"
 )
 
@@ -25,10 +25,10 @@ func TestDynamicPhotoColorInjection(t *testing.T) {
 		},
 	}
 	vars := map[string]any{
-		"image_avatar": DefaultPlaceholderPhoto,
+		"image_avatar": testAvatarURI,
 	}
 
-	calculateAndInjectPhotoColors(layers, vars)
+	calculateAndInjectPhotoColors(newImageFetcher(context.Background()), layers, vars)
 
 	avgVal, ok := vars["image_avatar.average"].(string)
 	if !ok || avgVal == "" {
@@ -141,7 +141,7 @@ func TestInversePhotoColorRender(t *testing.T) {
 	}
 
 	vars := map[string]any{
-		"image_avatar": DefaultPlaceholderPhoto,
+		"image_avatar": testAvatarURI,
 	}
 
 	imgData := &ImageData{
@@ -152,12 +152,8 @@ func TestInversePhotoColorRender(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RenderImage failed: %v", err)
 	}
-
-	artifactPath := `C:\Users\Partl\.gemini\antigravity\brain\180e9733-aba5-4765-977a-3efee9adda38\test_inverse_card_rendered.png`
-	if err := os.WriteFile(artifactPath, res, 0644); err != nil {
-		t.Logf("Could not write artifact: %v", err)
-	} else {
-		t.Logf("Wrote artifact to %s", artifactPath)
+	if len(res) == 0 {
+		t.Fatalf("rendered PNG was empty")
 	}
 }
 
@@ -178,10 +174,10 @@ func TestMultiImageLayerColorDisambiguation(t *testing.T) {
 	}
 
 	vars := map[string]any{
-		"image_avatar": DefaultPlaceholderPhoto,
+		"image_avatar": testAvatarURI,
 	}
 
-	calculateAndInjectPhotoColors(layers, vars)
+	calculateAndInjectPhotoColors(newImageFetcher(context.Background()), layers, vars)
 
 	// Layer 1 checks
 	if vars["image_avatar.dominant"] == nil {

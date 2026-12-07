@@ -1,4 +1,11 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   Background,
   BackgroundVariant,
@@ -15,6 +22,7 @@ import {
 import "@xyflow/react/dist/base.css";
 import { Undo2Icon, Redo2Icon, Maximize2Icon, RotateCwIcon } from "lucide-react";
 import { useHookedTheme } from "@/lib/hooks/theme";
+import { useIsMobile } from "@/lib/hooks/use-mobile";
 import { useImageEditorStore, DEFAULT_PLACEHOLDER_PHOTO } from "@/lib/image/state";
 import { Layer } from "@/lib/types/image.gen";
 import { ImageTemplate } from "@/lib/types/wire.gen";
@@ -175,6 +183,7 @@ function LayerNode({ id, data, selected }: NodeProps) {
   const showHoverOutlines = useImageEditorStore(
     (s) => s.editorPreferences.showHoverOutlines
   );
+  const isHighlighted = useImageEditorStore((s) => s.highlightedLayerId === id);
 
   const canvasClipPath = useMemo(
     () => getCanvasClipPath(layer, canvasWidth, canvasHeight, canvasRadius),
@@ -280,8 +289,8 @@ function LayerNode({ id, data, selected }: NodeProps) {
     [id, isFixedRatioShape, layer.freeform, updateLayerTransient, endAction]
   );
 
-  const handleRotateMouseDown = useCallback(
-    (e: React.MouseEvent) => {
+  const handleRotatePointerDown = useCallback(
+    (e: React.PointerEvent) => {
       e.stopPropagation();
       e.preventDefault();
       if (!nodeRef.current) return;
@@ -290,7 +299,7 @@ function LayerNode({ id, data, selected }: NodeProps) {
       const centerX = rect.left + rect.width / 2;
       const centerY = rect.top + rect.height / 2;
 
-      const onMouseMove = (moveEvt: MouseEvent) => {
+      const onPointerMove = (moveEvt: PointerEvent) => {
         const dx = moveEvt.clientX - centerX;
         const dy = moveEvt.clientY - centerY;
         let deg = Math.round((Math.atan2(dy, dx) * 180) / Math.PI + 90);
@@ -301,14 +310,16 @@ function LayerNode({ id, data, selected }: NodeProps) {
         updateLayerTransient(id, { rotation: deg % 360 });
       };
 
-      const onMouseUp = () => {
-        window.removeEventListener("mousemove", onMouseMove);
-        window.removeEventListener("mouseup", onMouseUp);
+      const onPointerUp = () => {
+        window.removeEventListener("pointermove", onPointerMove);
+        window.removeEventListener("pointerup", onPointerUp);
+        window.removeEventListener("pointercancel", onPointerUp);
         endAction();
       };
 
-      window.addEventListener("mousemove", onMouseMove);
-      window.addEventListener("mouseup", onMouseUp);
+      window.addEventListener("pointermove", onPointerMove);
+      window.addEventListener("pointerup", onPointerUp);
+      window.addEventListener("pointercancel", onPointerUp);
     },
     [id, beginAction, updateLayerTransient, endAction]
   );
@@ -336,6 +347,15 @@ function LayerNode({ id, data, selected }: NodeProps) {
         opacity: layer.opacity ?? 1,
       }}
     >
+      {isHighlighted && (
+        <>
+          <div className="pointer-events-none absolute -inset-1 z-50 rounded-md ring-2 ring-sky-400 shadow-[0_0_0_4px_rgba(56,189,248,0.28),0_0_20px_rgba(56,189,248,0.45)] animate-pulse motion-reduce:animate-none" />
+          <div className="pointer-events-none absolute -top-7 left-1/2 -translate-x-1/2 z-50 whitespace-nowrap rounded-full bg-sky-500 px-2 py-0.5 text-[11px] font-medium text-white shadow-md">
+            {layer.name || "Image"}
+          </div>
+        </>
+      )}
+
       {!layer.locked && (
         <NodeResizer
           isVisible={selected}
@@ -346,18 +366,18 @@ function LayerNode({ id, data, selected }: NodeProps) {
           onResize={handleResize}
           onResizeEnd={handleResizeEnd}
           lineClassName="!border-primary !border-[1.5px]"
-          handleClassName="!w-2.5 !h-2.5 !bg-primary !border-2 !border-background !rounded-full shadow-md"
+          handleClassName="!w-2.5 !h-2.5 [@media(pointer:coarse)]:!w-4 [@media(pointer:coarse)]:!h-4 !bg-primary !border-2 !border-background !rounded-full shadow-md"
         />
       )}
 
       {/* Canva Rotation Handle */}
       {selected && !layer.locked && (
         <div
-          onMouseDown={handleRotateMouseDown}
-          className="nodrag nopan absolute -top-7 left-1/2 -translate-x-1/2 w-6 h-6 rounded-full bg-background border-2 border-primary shadow-md flex items-center justify-center cursor-grab active:cursor-grabbing z-50 hover:bg-primary hover:text-primary-foreground transition-colors"
+          onPointerDown={handleRotatePointerDown}
+          className="nodrag nopan touch-none absolute -top-7 [@media(pointer:coarse)]:-top-9 left-1/2 -translate-x-1/2 w-6 h-6 [@media(pointer:coarse)]:w-8 [@media(pointer:coarse)]:h-8 rounded-full bg-background border-2 border-primary shadow-md flex items-center justify-center cursor-grab active:cursor-grabbing z-50 hover:bg-primary hover:text-primary-foreground transition-colors"
           title={`Rotate (${layer.rotation || 0}° — hold Shift to snap 15°)`}
         >
-          <RotateCwIcon className="w-3 h-3" />
+          <RotateCwIcon className="w-3 h-3 [@media(pointer:coarse)]:w-4 [@media(pointer:coarse)]:h-4" />
         </div>
       )}
 
@@ -1206,8 +1226,18 @@ function buildNodes(
   return [artboardNode, ...layerNodes];
 }
 
-function InnerImageCanvas() {
+export interface ImageCanvasApi {
+  fitView: () => void;
+}
+
+interface ImageCanvasProps {
+  apiRef?: React.RefObject<ImageCanvasApi | null>;
+  onLayerTap?: (id: string) => void;
+}
+
+function InnerImageCanvas({ apiRef, onLayerTap }: ImageCanvasProps) {
   const { theme } = useHookedTheme();
+  const isMobile = useIsMobile();
   const { fitView } = useReactFlow();
   const undo = useImageEditorStore((s) => s.undo);
   const redo = useImageEditorStore((s) => s.redo);
@@ -1262,25 +1292,38 @@ function InnerImageCanvas() {
     });
   }, [template, selectedLayerId, snapGuides, setNodes]);
 
+  useImperativeHandle(
+    apiRef,
+    () => ({
+      fitView: () =>
+        fitView({ padding: isMobile ? 0.12 : 0.25, duration: 200, maxZoom: 1 }),
+    }),
+    [fitView, isMobile]
+  );
+
+  const lastFittedDimsRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!hasFitted.current) {
+    const dimKey = `${template.id}:${template.width}x${template.height}`;
+    if (!hasFitted.current || lastFittedDimsRef.current !== dimKey) {
       hasFitted.current = true;
+      lastFittedDimsRef.current = dimKey;
       const timer = setTimeout(() => {
-        fitView({ padding: 0.25, duration: 200, maxZoom: 1 });
-      }, 50);
+        fitView({ padding: isMobile ? 0.12 : 0.25, duration: 200, maxZoom: 1 });
+      }, 60);
       return () => clearTimeout(timer);
     }
-  }, [fitView]);
+  }, [fitView, isMobile, template.id, template.width, template.height]);
 
   const handleNodeClick = useCallback(
     (_e: React.MouseEvent, node: Node) => {
-      if (node.id === "artboard") {
-        setSelectedLayerId("canvas");
+      const targetId = node.id === "artboard" ? "canvas" : node.id;
+      if (onLayerTap) {
+        onLayerTap(targetId);
       } else {
-        setSelectedLayerId(node.id);
+        setSelectedLayerId(targetId);
       }
     },
-    [setSelectedLayerId]
+    [onLayerTap, setSelectedLayerId]
   );
 
   const handlePaneClick = useCallback(() => {
@@ -1586,6 +1629,8 @@ function InnerImageCanvas() {
           maxZoom={3}
           elevateNodesOnSelect={false}
           zIndexMode="manual"
+          fitView
+          fitViewOptions={{ padding: isMobile ? 0.12 : 0.25, maxZoom: 1 }}
           className="!bg-background flex-auto w-full h-full"
           proOptions={{ hideAttribution: true }}
         >
@@ -1601,7 +1646,9 @@ function InnerImageCanvas() {
               <Redo2Icon className="size-5 !fill-none" />
             </ControlButton>
             <ControlButton
-              onClick={() => fitView({ padding: 0.2, duration: 200 })}
+              onClick={() =>
+                fitView({ padding: isMobile ? 0.12 : 0.25, duration: 200, maxZoom: 1 })
+              }
               title="Fit View"
             >
               <Maximize2Icon className="size-5 !fill-none" />
@@ -1627,10 +1674,10 @@ function InnerImageCanvas() {
   );
 }
 
-export default function ImageCanvas() {
+export default function ImageCanvas(props: ImageCanvasProps) {
   return (
     <ReactFlowProvider>
-      <InnerImageCanvas />
+      <InnerImageCanvas {...props} />
     </ReactFlowProvider>
   );
 }

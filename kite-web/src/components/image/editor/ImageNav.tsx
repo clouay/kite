@@ -89,50 +89,68 @@ export default function ImageNav({
     a.click();
   };
 
+  const ratio =
+    template.height > 0 ? template.width / template.height : 16 / 9;
+
   return (
     <>
-      <div className="h-12 flex-none shrink-0 flex items-center justify-between px-4 select-none bg-muted/70">
-        <div className="flex items-center space-x-8">
-          <div
-            className="flex space-x-2 text-foreground/80 hover:text-foreground items-center cursor-pointer"
+      <div className="h-12 flex-none shrink-0 flex items-center justify-between px-3 md:px-4 select-none bg-muted/70">
+        <div className="flex items-center space-x-2 sm:space-x-4 md:space-x-8">
+          <button
+            type="button"
+            className="flex space-x-2 text-foreground/80 hover:text-foreground items-center p-1.5 md:p-0 rounded-md hover:bg-muted md:hover:bg-transparent cursor-pointer"
             onClick={onExit}
-            role="button"
+            title="Back to App"
+            aria-label="Back to App"
           >
-            <ArrowLeftIcon className="h-5 w-5" />
-            <div>Back to App</div>
-          </div>
+            <ArrowLeftIcon className="h-5 w-5 flex-none" />
+            <span className="hidden md:inline whitespace-nowrap">Back to App</span>
+          </button>
 
           {isSaving ? (
-            <div className="flex space-x-2 text-foreground/80 hover:text-foreground items-center">
-              <RefreshCwIcon className="h-5 w-5 animate-spin" />
-              <div>Saving Changes</div>
+            <div
+              className="flex space-x-2 text-foreground/80 hover:text-foreground items-center p-1.5 md:p-0"
+              title="Saving Changes"
+            >
+              <RefreshCwIcon className="h-5 w-5 animate-spin flex-none" />
+              <span className="hidden md:inline whitespace-nowrap">Saving Changes</span>
             </div>
           ) : hasUnsavedChanges ? (
-            <div
-              className="flex space-x-2 text-foreground/80 hover:text-foreground items-center cursor-pointer"
+            <button
+              type="button"
+              className="flex space-x-2 text-foreground/80 hover:text-foreground items-center p-1.5 md:p-0 rounded-md hover:bg-muted md:hover:bg-transparent cursor-pointer"
               onClick={onSave}
-              role="button"
+              title="Save Changes"
+              aria-label="Save Changes"
             >
-              <div className="h-3 w-3 rounded-full bg-foreground/80" />
-              <div>Save Changes</div>
-            </div>
+              <div className="h-3 w-3 rounded-full bg-foreground/80 flex-none" />
+              <span className="text-xs font-medium md:text-base md:font-normal whitespace-nowrap">
+                <span className="md:hidden">Save</span>
+                <span className="hidden md:inline">Save Changes</span>
+              </span>
+            </button>
           ) : (
-            <div className="flex space-x-2 text-foreground/70 items-center">
-              <CheckIcon className="h-5 w-5" />
-              <div>No Unsaved Changes</div>
+            <div
+              className="flex space-x-2 text-foreground/70 items-center p-1.5 md:p-0"
+              title="No Unsaved Changes"
+            >
+              <CheckIcon className="h-5 w-5 flex-none" />
+              <span className="hidden md:inline whitespace-nowrap">No Unsaved Changes</span>
             </div>
           )}
         </div>
 
-        <div className="flex items-center space-x-6">
-          <div
-            className="flex space-x-2 text-foreground/80 hover:text-foreground items-center cursor-pointer"
+        <div className="flex items-center space-x-2 sm:space-x-4 md:space-x-6">
+          <button
+            type="button"
+            className="flex space-x-2 text-foreground/80 hover:text-foreground items-center p-1.5 md:p-0 rounded-md hover:bg-muted md:hover:bg-transparent cursor-pointer"
             onClick={handleRenderPreview}
-            role="button"
+            title="Preview"
+            aria-label="Preview"
           >
-            <EyeIcon className="h-5 w-5" />
-            <div>Preview</div>
-          </div>
+            <EyeIcon className="h-5 w-5 flex-none" />
+            <span className="hidden md:inline whitespace-nowrap">Preview</span>
+          </button>
 
           <ThemeSwitch />
         </div>
@@ -149,9 +167,18 @@ export default function ImageNav({
 
           <div className="rounded-md bg-[#111214] p-4 border border-border overflow-auto max-h-[65vh] flex items-center justify-center">
             {renderPreviewMutation.isPending ? (
-              <div className="flex items-center gap-2 py-16 text-sm text-gray-300">
-                <Loader2Icon className="h-5 w-5 animate-spin" />
-                <span>Rendering image...</span>
+              <div
+                aria-busy="true"
+                className="relative flex items-center justify-center rounded-md bg-muted/20 border border-border/50 overflow-hidden max-w-full max-h-[55vh] animate-pulse motion-reduce:animate-none"
+                style={{
+                  aspectRatio: `${template.width} / ${template.height}`,
+                  width: `min(100%, calc(55vh * ${ratio}), ${template.width}px)`,
+                }}
+              >
+                <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-background/80 backdrop-blur-sm border border-border/60 text-xs sm:text-sm text-foreground/80">
+                  <Loader2Icon className="h-4 w-4 animate-spin" />
+                  <span>Rendering image...</span>
+                </div>
               </div>
             ) : previewDataUrl ? (
               <img

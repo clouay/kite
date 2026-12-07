@@ -1,16 +1,31 @@
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import Head from "next/head";
 import { useRouter } from "next/router";
+import { useQueryClient } from "@tanstack/react-query";
 import { useImageTemplate } from "@/lib/hooks/api";
 import { useImageEditorStore } from "@/lib/image/state";
 import ImageEditor from "@/components/image/editor/ImageEditor";
-import { Skeleton } from "@/components/ui/skeleton";
+import ImageEditorSkeleton, {
+  ImageEditorSkeletonHint,
+  readImageEditorSkeletonHint,
+  saveImageEditorSkeletonHint,
+} from "@/components/image/editor/ImageEditorSkeleton";
+import { APIResponse } from "@/lib/api/response";
+import { ImageTemplateListResponse } from "@/lib/types/wire.gen";
+import { Layer } from "@/lib/types/image.gen";
 import { toast } from "sonner";
 
 export default function AppImageTemplatePage() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const replaceAll = useImageEditorStore((s) => s.replaceAll);
   const loadedId = useRef<string | null>(null);
+  const [storedHint, setStoredHint] = useState<ImageEditorSkeletonHint | null>(
+    null
+  );
+
+  const appId = router.query.appId as string | undefined;
+  const imageId = router.query.imageId as string | undefined;
 
   const template = useImageTemplate((res) => {
     if (!res.success) {
@@ -29,23 +44,47 @@ export default function AppImageTemplatePage() {
     }
   });
 
+  const cachedHint = useMemo<ImageEditorSkeletonHint | null>(() => {
+    if (!appId || !imageId) return null;
+    const listRes = queryClient.getQueryData<
+      APIResponse<ImageTemplateListResponse>
+    >(["apps", appId, "images"]);
+    if (!listRes || !listRes.success) return null;
+    const match = listRes.data.find((t) => t?.id === imageId);
+    if (!match) return null;
+    const data = match.data as any;
+    const bg = (data?.layers as Layer[] | undefined)?.find(
+      (l) => l.type === "background"
+    );
+    return {
+      width: match.width,
+      height: match.height,
+      borderRadius:
+        typeof data?.border_radius === "number"
+          ? data.border_radius
+          : typeof bg?.border_radius === "number"
+          ? bg.border_radius
+          : 16,
+      layerCount: data?.layers?.length ?? 5,
+    };
+  }, [appId, imageId, queryClient]);
+
+  useEffect(() => {
+    if (!imageId || cachedHint) return;
+    const fromStorage = readImageEditorSkeletonHint(imageId);
+    if (fromStorage) setStoredHint(fromStorage);
+  }, [imageId, cachedHint]);
+
   useEffect(() => {
     if (template && loadedId.current !== template.id) {
       loadedId.current = template.id;
+      saveImageEditorSkeletonHint(template);
       replaceAll(template);
     }
   }, [template, replaceAll]);
 
   if (!template) {
-    return (
-      <div className="flex h-screen w-screen items-center justify-center p-8 bg-background">
-        <div className="flex flex-col items-center space-y-4 max-w-sm w-full">
-          <Skeleton className="h-8 w-48" />
-          <Skeleton className="h-64 w-full" />
-          <Skeleton className="h-10 w-32" />
-        </div>
-      </div>
-    );
+    return <ImageEditorSkeleton hint={cachedHint || storedHint} />;
   }
 
   return (

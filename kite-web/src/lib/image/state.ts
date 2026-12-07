@@ -17,6 +17,7 @@ export interface EditorPreferences {
 export interface ImageEditorState {
   template: ImageTemplate;
   selectedLayerId: string | null;
+  highlightedLayerId: string | null;
   zoom: number;
   history: HistoryState;
   hasUnsavedChanges: boolean;
@@ -30,6 +31,7 @@ export interface ImageEditorState {
   setCanvasBorderRadius: (borderRadius: number) => void;
   setFormat: (format: string) => void;
   setSelectedLayerId: (id: string | null) => void;
+  setHighlightedLayerId: (id: string | null) => void;
   setZoom: (zoom: number) => void;
   setHasUnsavedChanges: (hasChanges: boolean) => void;
 
@@ -257,6 +259,7 @@ function flushContinuous(get: () => ImageEditorState, set: any) {
 export const useImageEditorStore = create<ImageEditorState>((set, get) => ({
   template: defaultTemplate,
   selectedLayerId: null,
+  highlightedLayerId: null,
   zoom: 1,
   hasUnsavedChanges: false,
   editorPreferences: {
@@ -379,6 +382,8 @@ export const useImageEditorStore = create<ImageEditorState>((set, get) => ({
   },
 
   setSelectedLayerId: (id) => set({ selectedLayerId: id }),
+
+  setHighlightedLayerId: (id) => set({ highlightedLayerId: id }),
 
   setZoom: (zoom) => set({ zoom: Math.max(0.2, Math.min(3, zoom)) }),
 
@@ -659,6 +664,7 @@ export const useImageEditorStore = create<ImageEditorState>((set, get) => ({
         sample_data,
       },
       selectedLayerId: layers[0]?.id ?? null,
+      highlightedLayerId: null,
       history: { past: [], future: [] },
       hasUnsavedChanges: false,
     });

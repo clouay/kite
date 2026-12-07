@@ -573,14 +573,16 @@ function getLayerSubtitle(layer: Layer): string | null {
   }
 }
 
-function LayersTab({
+export function LayersTab({
   onSelectLayer,
   onSwitchToAdd,
   onSwitchToSettings,
+  hideHeader = false,
 }: {
   onSelectLayer: (id: string) => void;
   onSwitchToAdd: () => void;
   onSwitchToSettings?: () => void;
+  hideHeader?: boolean;
 }) {
   const template = useImageEditorStore((s) => s.template);
   const selectedLayerId = useImageEditorStore((s) => s.selectedLayerId);
@@ -687,33 +689,48 @@ function LayersTab({
   return (
     <div className="w-full h-full flex flex-col min-h-0 overflow-hidden">
       {/* Header */}
-      <div className="p-5 flex-none">
-        <div className="flex items-center justify-between mb-4">
-          <div className="flex items-center gap-2">
-            <div className="text-xl font-bold text-foreground">Layers</div>
-            <Badge variant="secondary" className="text-xs px-2 py-0.5 font-normal">
-              {layers.length}
-            </Badge>
+      <div className={cn("flex-none", hideHeader ? "px-4 py-3" : "p-5")}>
+        {!hideHeader && (
+          <div className="flex items-center justify-between mb-4">
+            <div className="flex items-center gap-2">
+              <div className="text-xl font-bold text-foreground">Layers</div>
+              <Badge variant="secondary" className="text-xs px-2 py-0.5 font-normal">
+                {layers.length}
+              </Badge>
+            </div>
+            <Button
+              size="sm"
+              variant="secondary"
+              className="gap-1.5"
+              onClick={onSwitchToAdd}
+            >
+              <PlusIcon className="h-4 w-4" />
+              <span>Add Layer</span>
+            </Button>
           </div>
-          <Button
-            size="sm"
-            variant="secondary"
-            className="gap-1.5"
-            onClick={onSwitchToAdd}
-          >
-            <PlusIcon className="h-4 w-4" />
-            <span>Add Layer</span>
-          </Button>
-        </div>
+        )}
 
-        <div className="relative">
-          <Input
-            placeholder="Search ..."
-            className="pl-10"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-          <SearchIcon className="absolute size-5 left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+        <div className="flex items-center gap-2">
+          <div className="relative flex-1">
+            <Input
+              placeholder="Search ..."
+              className="pl-10"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+            <SearchIcon className="absolute size-5 left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+          </div>
+          {hideHeader && (
+            <Button
+              size="sm"
+              variant="secondary"
+              className="gap-1.5 flex-none h-10"
+              onClick={onSwitchToAdd}
+            >
+              <PlusIcon className="h-4 w-4" />
+              <span>Add</span>
+            </Button>
+          )}
         </div>
       </div>
 
@@ -1040,10 +1057,12 @@ function LayersTab({
   );
 }
 
-function AddLayerTab({
+export function AddLayerTab({
   onSelectLayer,
+  hideHeader = false,
 }: {
   onSelectLayer: (id: string) => void;
+  hideHeader?: boolean;
 }) {
   const template = useImageEditorStore((s) => s.template);
   const addLayer = useImageEditorStore((s) => s.addLayer);
@@ -1386,11 +1405,15 @@ function AddLayerTab({
   return (
     <div className="w-full h-full flex flex-col min-h-0 overflow-hidden">
       {/* Header exactly matching FlowNodeExplorer */}
-      <div className="p-5 flex-none">
-        <div className="text-xl font-bold text-foreground mb-2">Add Layer</div>
-        <div className="text-muted-foreground mb-5">
-          Choose an element to place on your canvas.
-        </div>
+      <div className={cn("flex-none", hideHeader ? "px-4 py-3" : "p-5")}>
+        {!hideHeader && (
+          <>
+            <div className="text-xl font-bold text-foreground mb-2">Add Layer</div>
+            <div className="text-muted-foreground mb-5">
+              Choose an element to place on your canvas.
+            </div>
+          </>
+        )}
         <div className="relative">
           <Input
             placeholder="Search ..."
@@ -1464,7 +1487,13 @@ function AddLayerTab({
   );
 }
 
-function TemplatesTab() {
+export function TemplatesTab({
+  hideHeader = false,
+  onApply,
+}: {
+  hideHeader?: boolean;
+  onApply?: () => void;
+} = {}) {
   const template = useImageEditorStore((s) => s.template);
   const replaceAll = useImageEditorStore((s) => s.replaceAll);
   const setHasUnsavedChanges = useImageEditorStore((s) => s.setHasUnsavedChanges);
@@ -1483,18 +1512,21 @@ function TemplatesTab() {
     });
     setHasUnsavedChanges(true);
     toast.success(`Applied "${preset.name}" template`);
+    onApply?.();
   };
 
   return (
     <div className="w-full h-full flex flex-col min-h-0 overflow-hidden">
-      <div className="p-5 flex-none">
-        <div className="text-xl font-bold text-foreground mb-2">
-          Starter Templates
+      {!hideHeader && (
+        <div className="p-5 flex-none">
+          <div className="text-xl font-bold text-foreground mb-2">
+            Starter Templates
+          </div>
+          <div className="text-muted-foreground">
+            Replace the current canvas with a pre-built layout.
+          </div>
         </div>
-        <div className="text-muted-foreground">
-          Replace the current canvas with a pre-built layout.
-        </div>
-      </div>
+      )}
 
       <ScrollArea className="flex-1 min-h-0 mr-1">
         <div className="space-y-2 pl-3 pr-2 pb-5">
@@ -1533,20 +1565,28 @@ function TemplatesTab() {
   );
 }
 
-function SettingsTab({ onSwitchToCanvas }: { onSwitchToCanvas?: () => void }) {
+export function SettingsTab({
+  onSwitchToCanvas,
+  hideHeader = false,
+}: {
+  onSwitchToCanvas?: () => void;
+  hideHeader?: boolean;
+}) {
   const editorPreferences = useImageEditorStore((s) => s.editorPreferences);
   const setEditorPreferences = useImageEditorStore((s) => s.setEditorPreferences);
 
   return (
     <div className="w-full h-full flex flex-col min-h-0 overflow-hidden">
-      <div className="p-5 flex-none">
-        <div className="text-xl font-bold text-foreground mb-2">
-          Editor Settings
+      {!hideHeader && (
+        <div className="p-5 flex-none">
+          <div className="text-xl font-bold text-foreground mb-2">
+            Editor Settings
+          </div>
+          <div className="text-muted-foreground">
+            Configure workspace guides, snapping, and grid styling.
+          </div>
         </div>
-        <div className="text-muted-foreground">
-          Configure workspace guides, snapping, and grid styling.
-        </div>
-      </div>
+      )}
 
       <ScrollArea className="flex-1 min-h-0 w-full px-5 pb-5">
         <div className="space-y-6 pb-6">
@@ -1684,7 +1724,15 @@ function deleteNestedValue(obj: any, path: string): any {
   return copy;
 }
 
-function CanvasProperties({ onClose }: { onClose: () => void }) {
+export function CanvasProperties({
+  onClose,
+  className,
+  hideHeader = false,
+}: {
+  onClose: () => void;
+  className?: string;
+  hideHeader?: boolean;
+}) {
   const template = useImageEditorStore((s) => s.template);
   const setName = useImageEditorStore((s) => s.setName);
   const setDescription = useImageEditorStore((s) => s.setDescription);
@@ -1692,6 +1740,7 @@ function CanvasProperties({ onClose }: { onClose: () => void }) {
   const setCanvasBorderRadius = useImageEditorStore((s) => s.setCanvasBorderRadius);
   const setSampleData = useImageEditorStore((s) => s.setSampleData);
   const setFormat = useImageEditorStore((s) => s.setFormat);
+  const [showAdvanced, setShowAdvanced] = useState(false);
 
   const canvasRadius = template.data?.border_radius ?? 0;
   const maxRadius = Math.round(Math.min(template.width, template.height) / 2);
@@ -1801,20 +1850,27 @@ function CanvasProperties({ onClose }: { onClose: () => void }) {
       .replace(/^_+|_+$/g, "") || "image";
 
   return (
-    <div className="absolute top-0 left-0 w-96 h-full bg-background flex flex-col min-h-0 overflow-hidden z-20">
+    <div
+      className={cn(
+        "absolute top-0 left-0 w-96 h-full bg-background flex flex-col min-h-0 overflow-hidden z-20",
+        className
+      )}
+    >
       <ScrollArea className="flex-1 min-h-0 w-full">
         <div className="p-5 space-y-5 pb-8">
           {/* Header Block matching Block Settings pattern */}
           <div className="flex-none">
-            <div className="flex items-start justify-between mb-4">
-              <div className="text-xl font-bold text-foreground">
-                Canvas Settings
+            {!hideHeader && (
+              <div className="flex items-start justify-between mb-4">
+                <div className="text-xl font-bold text-foreground">
+                  Canvas Settings
+                </div>
+                <XIcon
+                  className="h-6 w-6 text-muted-foreground hover:text-foreground cursor-pointer"
+                  onClick={onClose}
+                />
               </div>
-              <XIcon
-                className="h-6 w-6 text-muted-foreground hover:text-foreground cursor-pointer"
-                onClick={onClose}
-              />
-            </div>
+            )}
 
             <div className="mb-4">
               <div className="flex items-center gap-1.5 mb-1">
@@ -1831,30 +1887,8 @@ function CanvasProperties({ onClose }: { onClose: () => void }) {
                   <HelpCircleIcon className="h-4 w-4 text-muted-foreground hover:text-foreground transition-colors" />
                 </a>
               </div>
-              <div className="text-sm text-muted-foreground mb-3 leading-relaxed">
+              <div className="text-sm text-muted-foreground leading-relaxed">
                 Configure template dimensions, corner rounding, and dynamic variable preview data.
-              </div>
-              <div className="flex gap-2 flex-wrap items-center">
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        navigator.clipboard.writeText(`{{${tmplSlug}}}`);
-                        toast.success("Template tag copied");
-                      }}
-                      className="bg-primary/10 hover:bg-primary/20 text-primary font-mono rounded px-2 py-1 text-xs flex items-center gap-1.5 transition-colors"
-                    >
-                      <CopyIcon className="h-3 w-3 opacity-70" />
-                      <span>{`{{${tmplSlug}}}`}</span>
-                    </button>
-                  </TooltipTrigger>
-                  <TooltipContent>Click to copy template tag</TooltipContent>
-                </Tooltip>
-
-                <span className="bg-muted text-muted-foreground font-mono rounded px-2 py-1 text-xs">
-                  {template.width} × {template.height}
-                </span>
               </div>
             </div>
           </div>
@@ -2099,6 +2133,70 @@ function CanvasProperties({ onClose }: { onClose: () => void }) {
               </div>
             )}
           </div>
+
+          {/* Collapsible Advanced Settings */}
+          <Collapsible
+            open={showAdvanced}
+            onOpenChange={setShowAdvanced}
+            className="pt-2 border-t border-border/50"
+          >
+            <div className="flex items-center space-x-2">
+              <CollapsibleTrigger asChild>
+                <Button variant="ghost" size="sm" className="space-x-2 -ml-2 font-medium">
+                  {showAdvanced ? (
+                    <ChevronDownIcon className="h-4 w-4" />
+                  ) : (
+                    <ChevronRightIcon className="h-4 w-4" />
+                  )}
+                  <span>Advanced Settings</span>
+                </Button>
+              </CollapsibleTrigger>
+            </div>
+
+            <CollapsibleContent className="space-y-3 pt-3">
+              <div className="space-y-1.5">
+                <Label className="text-xs text-muted-foreground">
+                  Developer IDs &amp; References
+                </Label>
+                <div className="flex gap-2 flex-wrap items-center">
+                  {template.id && (
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard.writeText(template.id);
+                            toast.success("Template ID copied");
+                          }}
+                          className="bg-muted hover:bg-muted/80 text-foreground font-mono rounded px-2 py-1 text-xs flex items-center gap-1.5 transition-colors"
+                        >
+                          <CopyIcon className="h-3 w-3 text-muted-foreground" />
+                          <span>{template.id}</span>
+                        </button>
+                      </TooltipTrigger>
+                      <TooltipContent>Click to copy template ID</TooltipContent>
+                    </Tooltip>
+                  )}
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard.writeText(`{{${tmplSlug}}}`);
+                          toast.success("Template tag copied");
+                        }}
+                        className="bg-primary/10 hover:bg-primary/20 text-primary font-mono rounded px-2 py-1 text-xs flex items-center gap-1.5 transition-colors"
+                      >
+                        <CopyIcon className="h-3 w-3 opacity-70" />
+                        <span>{`{{${tmplSlug}}}`}</span>
+                      </button>
+                    </TooltipTrigger>
+                    <TooltipContent>Click to copy template tag</TooltipContent>
+                  </Tooltip>
+                </div>
+              </div>
+            </CollapsibleContent>
+          </Collapsible>
         </div>
       </ScrollArea>
     </div>
@@ -2801,12 +2899,16 @@ function TransformControls({
   );
 }
 
-function LayerProperties({
+export function LayerProperties({
   layerId,
   onClose,
+  className,
+  hideHeader = false,
 }: {
   layerId: string;
   onClose: () => void;
+  className?: string;
+  hideHeader?: boolean;
 }) {
   const template = useImageEditorStore((s) => s.template);
   const updateLayer = useImageEditorStore((s) => s.updateLayer);
@@ -2839,20 +2941,27 @@ function LayerProperties({
   const meta = getLayerMeta(layer.type);
 
   return (
-    <div className="absolute top-0 left-0 w-96 h-full bg-background flex flex-col min-h-0 overflow-hidden z-20">
+    <div
+      className={cn(
+        "absolute top-0 left-0 w-96 h-full bg-background flex flex-col min-h-0 overflow-hidden z-20",
+        className
+      )}
+    >
       <ScrollArea className="flex-1 min-h-0 w-full">
         <div className="p-5 space-y-5 pb-8">
           {/* Header Block matching FlowNodeEditor pattern */}
           <div className="flex-none">
-            <div className="flex items-start justify-between mb-4">
-              <div className="text-xl font-bold text-foreground">
-                Layer Settings
+            {!hideHeader && (
+              <div className="flex items-start justify-between mb-4">
+                <div className="text-xl font-bold text-foreground">
+                  Layer Settings
+                </div>
+                <XIcon
+                  className="h-6 w-6 text-muted-foreground hover:text-foreground cursor-pointer"
+                  onClick={onClose}
+                />
               </div>
-              <XIcon
-                className="h-6 w-6 text-muted-foreground hover:text-foreground cursor-pointer"
-                onClick={onClose}
-              />
-            </div>
+            )}
 
             <div className="mb-4">
               <div className="flex items-center gap-1.5 mb-1">
@@ -2871,45 +2980,8 @@ function LayerProperties({
                   </a>
                 )}
               </div>
-              <div className="text-sm text-muted-foreground mb-3 leading-relaxed">
+              <div className="text-sm text-muted-foreground leading-relaxed">
                 {meta.description}
-              </div>
-              <div className="flex gap-2 flex-wrap items-center">
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        navigator.clipboard.writeText(layer.id);
-                        toast.success("Layer ID copied");
-                      }}
-                      className="bg-muted hover:bg-muted/80 text-foreground font-mono rounded px-2 py-1 text-xs flex items-center gap-1.5 transition-colors"
-                    >
-                      <CopyIcon className="h-3 w-3 text-muted-foreground" />
-                      <span>{layer.id}</span>
-                    </button>
-                  </TooltipTrigger>
-                  <TooltipContent>Click to copy layer ID</TooltipContent>
-                </Tooltip>
-
-                {layer.type !== "shape" && layer.type !== "background" && (
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          navigator.clipboard.writeText(layerVarTag);
-                          toast.success("Layer variable copied");
-                        }}
-                        className="bg-primary/10 hover:bg-primary/20 text-primary font-mono rounded px-2 py-1 text-xs flex items-center gap-1.5 transition-colors"
-                      >
-                        <CopyIcon className="h-3 w-3 opacity-70" />
-                        <span>{layerVarTag}</span>
-                      </button>
-                    </TooltipTrigger>
-                    <TooltipContent>Click to copy template variable</TooltipContent>
-                  </Tooltip>
-                )}
               </div>
             </div>
           </div>
@@ -4163,20 +4235,63 @@ function LayerProperties({
                 </div>
               </div>
 
-              {/* Layer ID Rename */}
-              <div className="space-y-1.5 pt-2 border-t border-border/40">
+              {/* Developer IDs & References */}
+              <div className="space-y-2 pt-2 border-t border-border/40">
                 <Label className="text-xs text-muted-foreground">
-                  Rename Layer ID
+                  Developer IDs &amp; References
                 </Label>
-                <Input
-                  value={layer.id}
-                  onChange={(e) => {
-                    const newId = e.target.value.trim().replace(/\s+/g, "_");
-                    if (newId) renameLayerId(layer.id, newId);
-                  }}
-                  className="font-mono text-xs"
-                  placeholder="layer_id"
-                />
+                <div className="flex gap-2 flex-wrap items-center">
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard.writeText(layer.id);
+                          toast.success("Layer ID copied");
+                        }}
+                        className="bg-muted hover:bg-muted/80 text-foreground font-mono rounded px-2 py-1 text-xs flex items-center gap-1.5 transition-colors"
+                      >
+                        <CopyIcon className="h-3 w-3 text-muted-foreground" />
+                        <span>{layer.id}</span>
+                      </button>
+                    </TooltipTrigger>
+                    <TooltipContent>Click to copy layer ID</TooltipContent>
+                  </Tooltip>
+
+                  {layer.type !== "shape" && layer.type !== "background" && (
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard.writeText(layerVarTag);
+                            toast.success("Layer variable copied");
+                          }}
+                          className="bg-primary/10 hover:bg-primary/20 text-primary font-mono rounded px-2 py-1 text-xs flex items-center gap-1.5 transition-colors"
+                        >
+                          <CopyIcon className="h-3 w-3 opacity-70" />
+                          <span>{layerVarTag}</span>
+                        </button>
+                      </TooltipTrigger>
+                      <TooltipContent>Click to copy template variable</TooltipContent>
+                    </Tooltip>
+                  )}
+                </div>
+
+                <div className="space-y-1.5 pt-1">
+                  <Label className="text-xs text-muted-foreground">
+                    Rename Layer ID
+                  </Label>
+                  <Input
+                    value={layer.id}
+                    onChange={(e) => {
+                      const newId = e.target.value.trim().replace(/\s+/g, "_");
+                      if (newId) renameLayerId(layer.id, newId);
+                    }}
+                    className="font-mono text-xs"
+                    placeholder="layer_id"
+                  />
+                </div>
               </div>
             </CollapsibleContent>
           </Collapsible>

@@ -1,9 +1,19 @@
-import React, { useCallback, useState } from "react";
+import React, { useCallback, useRef, useState } from "react";
 import ImageNav from "./ImageNav";
 import ImageMenu from "./ImageMenu";
-import ImageCanvas from "./ImageCanvas";
+import ImageCanvas, { ImageCanvasApi } from "./ImageCanvas";
+import ImageMobileBottomBar from "./ImageMobileBottomBar";
+import {
+  ImageAddLayerDrawer,
+  ImageLayersDrawer,
+  ImagePropertiesDrawer,
+  ImageSettingsDrawer,
+  ImageTemplatesDrawer,
+} from "./ImageMobileDrawers";
+import { saveImageEditorSkeletonHint } from "./ImageEditorSkeleton";
 import { useImageEditorStore } from "@/lib/image/state";
 import { useAppId } from "@/lib/hooks/params";
+import { useIsMobile } from "@/lib/hooks/use-mobile";
 import { useImageTemplateUpdateMutation } from "@/lib/api/mutations";
 import { toast } from "sonner";
 import { useUnsavedChangesWarning } from "@/lib/hooks/exit";
@@ -11,12 +21,25 @@ import UnsavedChangesDialog from "@/components/common/UnsavedChangesDialog";
 
 export default function ImageEditor() {
   const appId = useAppId();
+  const isMobile = useIsMobile();
+  const canvasRef = useRef<ImageCanvasApi>(null);
+
   const template = useImageEditorStore((s) => s.template);
   const selectedLayerId = useImageEditorStore((s) => s.selectedLayerId);
   const setSelectedLayerId = useImageEditorStore((s) => s.setSelectedLayerId);
   const hasUnsavedChanges = useImageEditorStore((s) => s.hasUnsavedChanges);
   const setHasUnsavedChanges = useImageEditorStore((s) => s.setHasUnsavedChanges);
+  const undo = useImageEditorStore((s) => s.undo);
+  const redo = useImageEditorStore((s) => s.redo);
+  const canUndo = useImageEditorStore((s) => s.canUndo());
+  const canRedo = useImageEditorStore((s) => s.canRedo());
+
   const [unsavedDialogOpen, setUnsavedDialogOpen] = useState(false);
+  const [mobilePropsOpen, setMobilePropsOpen] = useState(false);
+  const [mobileLayersOpen, setMobileLayersOpen] = useState(false);
+  const [mobileAddOpen, setMobileAddOpen] = useState(false);
+  const [mobileTemplatesOpen, setMobileTemplatesOpen] = useState(false);
+  const [mobileSettingsOpen, setMobileSettingsOpen] = useState(false);
 
   const updateMutation = useImageTemplateUpdateMutation(appId, template.id);
 
@@ -32,6 +55,7 @@ export default function ImageEditor() {
         sample_data: template.sample_data,
       });
       setHasUnsavedChanges(false);
+      saveImageEditorSkeletonHint(template);
       toast.success("Image template saved!");
     } catch (e: any) {
       toast.error(`Failed to save template: ${e.message || e}`);
@@ -55,40 +79,149 @@ export default function ImageEditor() {
     }
   }, [hasUnsavedChanges, doExit]);
 
-  return (
-    <div className="flex flex-col h-screen w-screen overflow-hidden bg-background">
-      <ImageNav
-        hasUnsavedChanges={hasUnsavedChanges}
-        isSaving={updateMutation.isPending}
-        onSave={handleSave}
-        onExit={handleExitRequest}
-      />
+  const handleLayerTap = useCallback(
+    (id: string) => {
+      if (isMobile) {
+        if (selectedLayerId === id) {
+          setMobilePropsOpen(true);
+        } else {
+          setSelectedLayerId(id);
+        }
+      } else {
+        setSelectedLayerId(id);
+      }
+    },
+    [isMobile, selectedLayerId, setSelectedLayerId]
+  );
 
-      <div className="flex flex-auto min-h-0 overflow-hidden relative">
-        <ImageMenu
-          selectedLayerId={selectedLayerId}
-          onSelectLayer={setSelectedLayerId}
+  const handleDeselect = useCallback(() => {
+    setSelectedLayerId(null);
+    setMobilePropsOpen(false);
+  }, [setSelectedLayerId]);
+
+  const handleFitView = useCallback(() => {
+    canvasRef.current?.fitView();
+  }, []);
+
+  const layerCount = template.data?.layers?.length ?? 0;
+
+  return (
+    <>
+      {/* Keep toasts below the nav bar on mobile */}
+      <style jsx global>{`
+        @media (max-width: 767px) {
+          [data-sonner-toaster][data-y-position="top"] {
+            top: 56px !important;
+            --offset: 56px !important;
+          }
+        }
+      `}</style>
+      <div className="flex flex-col h-[100dvh] w-full overflow-hidden bg-background">
+        <ImageNav
+          hasUnsavedChanges={hasUnsavedChanges}
+          isSaving={updateMutation.isPending}
+          onSave={handleSave}
+          onExit={handleExitRequest}
         />
 
-        <div className="flex-auto min-h-0 relative pb-14 md:pb-0">
-          <ImageCanvas />
-        </div>
-      </div>
+        <div className="flex flex-auto min-h-0 overflow-hidden relative">
+          <ImageMenu
+            selectedLayerId={selectedLayerId}
+            onSelectLayer={setSelectedLayerId}
+          />
 
-      <UnsavedChangesDialog
-        open={unsavedDialogOpen}
-        onOpenChange={setUnsavedDialogOpen}
-        onSaveAndExit={async () => {
-          await handleSave();
-          setUnsavedDialogOpen(false);
-          doExit();
-        }}
-        onDiscardAndExit={() => {
-          setUnsavedDialogOpen(false);
-          doExit();
-        }}
-        isSaving={updateMutation.isPending}
-      />
-    </div>
+          <div className="flex-auto min-h-0 relative pb-14 md:pb-0">
+            <ImageCanvas apiRef={canvasRef} onLayerTap={handleLayerTap} />
+          </div>
+
+          <ImageMobileBottomBar
+            selectedLayerId={selectedLayerId}
+            hidden={
+              mobilePropsOpen ||
+              mobileLayersOpen ||
+              mobileAddOpen ||
+              mobileTemplatesOpen ||
+              mobileSettingsOpen
+            }
+            onAddLayer={() => setMobileAddOpen(true)}
+            onEditSelection={() => setMobilePropsOpen(true)}
+            onDeselect={handleDeselect}
+            onOpenLayers={() => setMobileLayersOpen(true)}
+            onOpenCanvasSettings={() => {
+              setSelectedLayerId("canvas");
+              setMobilePropsOpen(true);
+            }}
+            onOpenTemplates={() => setMobileTemplatesOpen(true)}
+            onOpenSettings={() => setMobileSettingsOpen(true)}
+            onFitView={handleFitView}
+            onUndo={undo}
+            onRedo={redo}
+            canUndo={canUndo}
+            canRedo={canRedo}
+            layerCount={layerCount}
+          />
+
+          <ImageLayersDrawer
+            open={mobileLayersOpen}
+            onOpenChange={setMobileLayersOpen}
+            onSelectLayer={(id) => {
+              setSelectedLayerId(id);
+              setMobileLayersOpen(false);
+              setMobilePropsOpen(true);
+            }}
+            onSwitchToAdd={() => {
+              setMobileLayersOpen(false);
+              setMobileAddOpen(true);
+            }}
+            onSwitchToSettings={() => {
+              setMobileLayersOpen(false);
+              setMobileSettingsOpen(true);
+            }}
+          />
+
+          <ImageAddLayerDrawer
+            open={mobileAddOpen}
+            onOpenChange={setMobileAddOpen}
+            onLayerAdded={(id) => setSelectedLayerId(id)}
+          />
+
+          <ImagePropertiesDrawer
+            selectedLayerId={selectedLayerId}
+            open={mobilePropsOpen && !!selectedLayerId}
+            onOpenChange={setMobilePropsOpen}
+          />
+
+          <ImageTemplatesDrawer
+            open={mobileTemplatesOpen}
+            onOpenChange={setMobileTemplatesOpen}
+          />
+
+          <ImageSettingsDrawer
+            open={mobileSettingsOpen}
+            onOpenChange={setMobileSettingsOpen}
+            onSwitchToCanvas={() => {
+              setMobileSettingsOpen(false);
+              setSelectedLayerId("canvas");
+              setMobilePropsOpen(true);
+            }}
+          />
+        </div>
+
+        <UnsavedChangesDialog
+          open={unsavedDialogOpen}
+          onOpenChange={setUnsavedDialogOpen}
+          onSaveAndExit={async () => {
+            await handleSave();
+            setUnsavedDialogOpen(false);
+            doExit();
+          }}
+          onDiscardAndExit={() => {
+            setUnsavedDialogOpen(false);
+            doExit();
+          }}
+          isSaving={updateMutation.isPending}
+        />
+      </div>
+    </>
   );
 }

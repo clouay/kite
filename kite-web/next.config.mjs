@@ -55,6 +55,20 @@ const nextConfig = {
           { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
         ],
       },
+      ...(process.env.NODE_ENV === "development"
+        ? [
+            {
+              source: "/_next/static/:path*",
+              headers: [
+                {
+                  key: "Cache-Control",
+                  value:
+                    "private, no-store, no-cache, max-age=0, must-revalidate",
+                },
+              ],
+            },
+          ]
+        : []),
     ],
     redirects: async () => [
       {

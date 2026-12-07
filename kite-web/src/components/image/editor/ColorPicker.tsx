@@ -6,10 +6,12 @@ import {
 } from "@/components/ui/popover";
 import {
   Drawer,
+  DrawerClose,
   DrawerContent,
   DrawerDescription,
   DrawerTitle,
 } from "@/components/ui/drawer";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Link2Icon, XIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -194,15 +196,34 @@ export function ColorInput({
           </span>
           {field}
         </div>
-        <Drawer open={fallbackOpen} onOpenChange={setFallbackOpen} shouldScaleBackground={false}>
-          <DrawerContent className="max-h-[85dvh] pb-[env(safe-area-inset-bottom)]">
-            <DrawerTitle className="px-4 pt-3 text-sm font-semibold">
-              Color Picker
-            </DrawerTitle>
-            <DrawerDescription className="px-4 text-xs text-muted-foreground">
-              {label || "Pick a color, a swatch, or link to an image"}
-            </DrawerDescription>
-            <div className="mx-auto flex min-h-0 w-full max-w-md flex-1 flex-col pt-2 max-h-[calc(85dvh-4rem)]">
+        <Drawer open={fallbackOpen} onOpenChange={setFallbackOpen}>
+          <DrawerContent className="max-h-[85dvh] h-[85dvh] flex flex-col after:content-[''] after:absolute after:top-full after:left-0 after:right-0 after:h-96 after:bg-background">
+            <div className="flex items-center justify-between px-4 py-3 border-b border-border/60 flex-none">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <DrawerTitle className="text-base font-semibold text-foreground shrink-0">
+                  Color Picker
+                </DrawerTitle>
+                {label && (
+                  <span className="text-xs text-muted-foreground truncate">
+                    · {label}
+                  </span>
+                )}
+              </div>
+              <DrawerDescription className="sr-only">
+                Pick a color, a swatch, or link to an image.
+              </DrawerDescription>
+              <DrawerClose asChild>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="size-8 rounded-full text-muted-foreground hover:text-foreground shrink-0"
+                >
+                  <XIcon className="size-4" />
+                  <span className="sr-only">Close</span>
+                </Button>
+              </DrawerClose>
+            </div>
+            <div className="flex-1 min-h-0 overflow-hidden flex flex-col pb-[env(safe-area-inset-bottom)]">
               <ColorPanelBody value={value} placeholder={placeholder} onChange={onChange} />
             </div>
           </DrawerContent>

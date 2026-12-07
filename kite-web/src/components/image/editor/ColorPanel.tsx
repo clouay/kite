@@ -411,6 +411,7 @@ export function ColorPanelDock() {
 
 interface PhotoSource {
   key: string;
+  layerId: string;
   layerName: string;
   varName: string;
   url: string;
@@ -510,6 +511,7 @@ export function ColorPanelBody({
   className?: string;
 }) {
   const template = useImageEditorStore((s) => s.template);
+  const setHighlightedLayerId = useImageEditorStore((s) => s.setHighlightedLayerId);
   const sampleData = useMemo(() => template.sample_data || {}, [template.sample_data]);
 
   // Keep live value in state, initialized to prop and synced if external prop changes
@@ -545,8 +547,9 @@ export function ColorPanelBody({
   useEffect(() => {
     return () => {
       if (lastCommitted.current) pushRecentColor(lastCommitted.current);
+      setHighlightedLayerId(null);
     };
-  }, []);
+  }, [setHighlightedLayerId]);
 
   const commit = useCallback(
     (next: string) => {
@@ -658,6 +661,7 @@ export function ColorPanelBody({
       if (!/^(https?:|data:)/.test(url)) url = DEFAULT_PLACEHOLDER_PHOTO;
       return {
         key: `${l.id || `img_${i}`}`,
+        layerId: l.id || "",
         layerName: l.name || `Image ${i + 1}`,
         varName,
         url,
@@ -756,7 +760,7 @@ export function ColorPanelBody({
 
   return (
     <ScrollArea className="flex-1 min-h-0 w-full">
-      <div className={cn("space-y-4 px-4 py-3 pb-6", className)}>
+      <div className={cn("space-y-4 px-4 py-3 pb-8", className)}>
         {/* 1. From image (with multi-image selector) */}
         {photos.length > 0 && activePhoto && (
           <section className="space-y-2">
@@ -769,8 +773,15 @@ export function ColorPanelBody({
                 <Select
                   value={activePhoto.key}
                   onValueChange={handlePhotoChange}
+                  onOpenChange={(isOpen) => {
+                    if (!isOpen) setHighlightedLayerId(null);
+                  }}
                 >
-                  <SelectTrigger className="h-6 w-auto max-w-[200px] gap-1.5 px-2 py-0 text-[11px] border-border/60 bg-muted/40 cursor-pointer">
+                  <SelectTrigger
+                    onMouseEnter={() => setHighlightedLayerId(activePhoto.layerId || null)}
+                    onMouseLeave={() => setHighlightedLayerId(null)}
+                    className="h-6 w-auto max-w-[200px] gap-1.5 px-2 py-0 text-[11px] border-border/60 bg-muted/40 cursor-pointer"
+                  >
                     <div className="flex items-center gap-1.5 truncate">
                       <img
                         src={activePhoto.url}
@@ -780,9 +791,16 @@ export function ColorPanelBody({
                       <span className="truncate">{activePhoto.layerName}</span>
                     </div>
                   </SelectTrigger>
-                  <SelectContent align="end" className="z-50">
+                  <SelectContent align="end" className="z-[60]">
                     {photos.map((p) => (
-                      <SelectItem key={p.key} value={p.key} className="text-xs cursor-pointer">
+                      <SelectItem
+                        key={p.key}
+                        value={p.key}
+                        onMouseEnter={() => setHighlightedLayerId(p.layerId || null)}
+                        onFocus={() => setHighlightedLayerId(p.layerId || null)}
+                        onMouseLeave={() => setHighlightedLayerId(null)}
+                        className="text-xs cursor-pointer"
+                      >
                         <div className="flex items-center gap-2">
                           <img
                             src={p.url}
@@ -799,7 +817,11 @@ export function ColorPanelBody({
                   </SelectContent>
                 </Select>
               ) : (
-                <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground truncate max-w-[190px]">
+                <div
+                  onMouseEnter={() => setHighlightedLayerId(activePhoto.layerId || null)}
+                  onMouseLeave={() => setHighlightedLayerId(null)}
+                  className="flex items-center gap-1.5 text-[11px] text-muted-foreground truncate max-w-[190px] cursor-default rounded px-1 py-0.5 transition-colors hover:bg-muted/60 hover:text-foreground"
+                >
                   <img
                     src={activePhoto.url}
                     alt=""
@@ -824,6 +846,8 @@ export function ColorPanelBody({
                       key={kind}
                       type="button"
                       onClick={() => commit(token)}
+                      onMouseEnter={() => setHighlightedLayerId(activePhoto.layerId || null)}
+                      onMouseLeave={() => setHighlightedLayerId(null)}
                       title={`${hint}. Updates automatically from ${activePhoto.layerName}.`}
                       aria-pressed={active}
                       className={cn(
@@ -855,7 +879,11 @@ export function ColorPanelBody({
                 })}
               </div>
 
-              <p className="text-[11px] leading-snug text-muted-foreground">
+              <p
+                onMouseEnter={() => setHighlightedLayerId(activePhoto.layerId || null)}
+                onMouseLeave={() => setHighlightedLayerId(null)}
+                className="text-[11px] leading-snug text-muted-foreground"
+              >
                 Linked to <span className="font-mono text-foreground">{activePhoto.layerName}</span> (
                 <span className="font-mono text-muted-foreground">{activePhoto.varName}</span>).
                 Recalculates dynamically when generated.
@@ -954,7 +982,7 @@ export function ColorPanelBody({
         {/* 6. Custom color picker AT THE BOTTOM */}
         <Section title="Custom">
           <div className="space-y-2.5">
-            <div className="kite-color-picker">
+            <div className="kite-color-picker" data-vaul-no-drag>
               <HexColorPicker color={resolvedHex} onChange={commit} />
             </div>
 

@@ -1347,6 +1347,8 @@ export function AddLayerTab({
     const item = items[type];
     if (item) {
       addLayer(item);
+      const newId = useImageEditorStore.getState().selectedLayerId;
+      if (newId) onSelectLayer(newId);
     }
   };
 

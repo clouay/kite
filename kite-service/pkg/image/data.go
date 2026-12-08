@@ -5,9 +5,10 @@ import (
 )
 
 const (
-	MaxCanvasDimension = 2560
-	MinCanvasDimension = 16
-	MaxLayers          = 60
+	MaxCanvasDimension      = 2560
+	MinCanvasDimension      = 16
+	MaxLayers               = 60
+	DefaultPlaceholderPhoto = "/icons/icon-maskable-512x512.png"
 )
 
 type ImageFormat string

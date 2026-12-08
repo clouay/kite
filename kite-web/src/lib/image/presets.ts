@@ -1,4 +1,4 @@
-import { ImageData, Layer } from "@/lib/types/image.gen";
+import { ImageData } from "@/lib/types/image.gen";
 
 export interface TemplatePreset {
   id: string;
@@ -16,16 +16,14 @@ export const TEMPLATE_PRESETS: TemplatePreset[] = [
     id: "level-card",
     name: "Level & Rank Card",
     description:
-      "Modern Discord-styled rank card with XP progress bar, user avatar, level indicator, and server rank badge.",
+      "Rank card with XP bar, avatar, level label, and rank badge.",
     width: 850,
     height: 280,
     format: "png",
     sample_data: {
       user: {
-        username: "sammy",
-        avatar: "https://cdn.discordapp.com/embed/avatars/0.png",
-        avatar_decoration:
-          "https://cdn.discordapp.com/avatar-decoration-presets/a_1005898c6acf56a9ac5010baf444f6fd.png?size=240&passthrough=true",
+        username: "kite",
+        avatar: "/icons/icon-maskable-512x512.png",
       },
       level: 42,
       rank: 3,
@@ -33,6 +31,7 @@ export const TEMPLATE_PRESETS: TemplatePreset[] = [
       max_xp: 2000,
     },
     data: {
+      border_radius: 16,
       layers: [
         {
           id: "bg-1",
@@ -68,29 +67,14 @@ export const TEMPLATE_PRESETS: TemplatePreset[] = [
           type: "image",
           visible: true,
           x: 45,
-          y: 45,
+          y: 65,
           width: 130,
           height: 130,
           opacity: 1,
           image_url: "{{user.avatar}}",
           mask: "circle",
           border_width: 3,
-          border_color: "#1e1f22",
-        },
-        {
-          id: "status-dot",
-          name: "Online Dot",
-          type: "shape",
-          shape_type: "circle",
-          visible: true,
-          x: 142,
-          y: 142,
-          width: 26,
-          height: 26,
-          opacity: 1,
-          color: "#23a55a",
-          border_width: 4,
-          border_color: "#2b2d31",
+          border_color: "#5865F2",
         },
         {
           id: "name-1",
@@ -199,22 +183,22 @@ export const TEMPLATE_PRESETS: TemplatePreset[] = [
   {
     id: "welcome-banner",
     name: "Welcome Card",
-    description:
-      "Server greeting banner with user avatar, member number badge, and clean community branding.",
+    description: "Member greeting banner with avatar and member count pill.",
     width: 800,
     height: 360,
     format: "png",
     sample_data: {
       user: {
-        username: "charlie",
-        avatar: "https://cdn.discordapp.com/embed/avatars/1.png",
+        username: "kite",
+        avatar: "/icons/icon-maskable-512x512.png",
       },
       guild: {
-        name: "Pixel Lounge",
+        name: "Kite Community",
       },
       member_count: 1428,
     },
     data: {
+      border_radius: 16,
       layers: [
         {
           id: "bg-2",
@@ -332,47 +316,47 @@ export const TEMPLATE_PRESETS: TemplatePreset[] = [
   {
     id: "leaderboard",
     name: "Server Leaderboard",
-    description:
-      "Multi-row leaderboard card with dynamic rank positions, user avatars, and XP scores.",
+    description: "Repeater list with rank positions, avatars, and XP scores.",
     width: 800,
     height: 480,
     format: "png",
     sample_data: {
-      guild_name: "Developers Hub",
+      guild_name: "Kite Community",
       leaderboard: [
         {
           rank: 1,
-          name: "alex",
-          avatar: "https://cdn.discordapp.com/embed/avatars/0.png",
+          name: "kite",
+          avatar: "/icons/icon-maskable-512x512.png",
           score: "42,850 XP",
         },
         {
           rank: 2,
-          name: "sarah_m",
-          avatar: "https://cdn.discordapp.com/embed/avatars/1.png",
+          name: "clouay",
+          avatar: "/logo.png",
           score: "38,200 XP",
         },
         {
           rank: 3,
-          name: "davidk",
-          avatar: "https://cdn.discordapp.com/embed/avatars/2.png",
+          name: "pixel",
+          avatar: "/icons/icon-maskable-512x512.png",
           score: "29,400 XP",
         },
         {
           rank: 4,
-          name: "elena",
-          avatar: "https://cdn.discordapp.com/embed/avatars/3.png",
+          name: "nova",
+          avatar: "/logo.png",
           score: "24,100 XP",
         },
         {
           rank: 5,
-          name: "marcus",
-          avatar: "https://cdn.discordapp.com/embed/avatars/4.png",
+          name: "zenith",
+          avatar: "/icons/icon-maskable-512x512.png",
           score: "19,850 XP",
         },
       ],
     },
     data: {
+      border_radius: 16,
       layers: [
         {
           id: "lb-bg",
@@ -468,21 +452,21 @@ export const TEMPLATE_PRESETS: TemplatePreset[] = [
   },
   {
     id: "level-up",
-    name: "Level Up Announcement",
-    description:
-      "Celebration card for level-up notifications with user avatar, new level, and unlocked role reward.",
+    name: "Level Up Card",
+    description: "Level-up announcement with avatar, new level, and role badge.",
     width: 800,
     height: 260,
     format: "png",
     sample_data: {
       user: {
-        username: "jordan",
-        avatar: "https://cdn.discordapp.com/embed/avatars/4.png",
+        username: "kite",
+        avatar: "/icons/icon-maskable-512x512.png",
       },
       level: 25,
-      unlocked_role: "Elite Member",
+      unlocked_role: "Regular",
     },
     data: {
+      border_radius: 16,
       layers: [
         {
           id: "lvl-bg",
@@ -518,7 +502,7 @@ export const TEMPLATE_PRESETS: TemplatePreset[] = [
           type: "image",
           visible: true,
           x: 45,
-          y: 45,
+          y: 60,
           width: 120,
           height: 120,
           opacity: 1,
@@ -544,7 +528,7 @@ export const TEMPLATE_PRESETS: TemplatePreset[] = [
         },
         {
           id: "lvl-title",
-          name: "Congratulations Text",
+          name: "Level Headline",
           type: "text",
           visible: true,
           x: 190,
@@ -552,7 +536,7 @@ export const TEMPLATE_PRESETS: TemplatePreset[] = [
           width: 550,
           height: 36,
           opacity: 1,
-          content: "Congratulations, {{user.username}}!",
+          content: "Level {{level}} Reached!",
           font_family: "Inter",
           font_size: 26,
           font_weight: "800",
@@ -570,8 +554,7 @@ export const TEMPLATE_PRESETS: TemplatePreset[] = [
           width: 550,
           height: 24,
           opacity: 1,
-          content:
-            "You just advanced to Level {{level}} and unlocked a new role:",
+          content: "{{user.username}} unlocked a new role reward:",
           font_family: "Inter",
           font_size: 15,
           font_weight: "500",

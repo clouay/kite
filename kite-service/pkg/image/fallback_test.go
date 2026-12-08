@@ -1,43 +1,52 @@
 package image
 
 import (
-	"path/filepath"
 	"testing"
 
 	"github.com/fogleman/gg"
 	"golang.org/x/image/font"
 )
 
-func TestJapaneseFontFallback(t *testing.T) {
-	interFont := tryLoadTTFFiles([]string{
-		filepath.Join("fonts", "Inter-400.ttf"),
-		filepath.Join("..", "kite-service", "pkg", "image", "fonts", "Inter-400.ttf"),
-	})
+func TestEmbeddedFontFallback(t *testing.T) {
+	interFont := tryLoadEmbeddedFont("Inter-400.ttf")
 	if interFont == nil {
-		t.Fatalf("failed to load Inter-400.ttf")
+		t.Fatalf("failed to load embedded Inter-400.ttf")
 	}
 
-	jpFont := tryLoadTTFFiles([]string{
-		filepath.Join("fonts", "NotoSansJP-400.ttf"),
-		filepath.Join("..", "kite-service", "pkg", "image", "fonts", "NotoSansJP-400.ttf"),
-	})
-	if jpFont == nil {
-		t.Fatalf("failed to load NotoSansJP-400.ttf")
+	symbolsFont := tryLoadEmbeddedFont("NotoSansSymbols-400.ttf")
+	if symbolsFont == nil {
+		t.Fatalf("failed to load embedded NotoSansSymbols-400.ttf")
 	}
 
-	// Check that Inter has no glyph for '日' (glyph index 0)
-	if interFont.Index('日') != 0 {
-		t.Errorf("expected Inter to have 0 for '日', got %d", interFont.Index('日'))
-	}
-	// Check that NotoSansJP has a glyph for '日' (glyph index > 0)
-	if jpFont.Index('日') == 0 {
-		t.Errorf("expected NotoSansJP to have >0 for '日', got 0")
+	arabicFont := tryLoadEmbeddedFont("NotoSansArabic-400.ttf")
+	if arabicFont == nil {
+		t.Fatalf("failed to load embedded NotoSansArabic-400.ttf")
 	}
 
-	testText := "テスト(test)日. sgt"
+	emojiFont := tryLoadEmbeddedFont("NotoEmoji-400.ttf")
+	if emojiFont == nil {
+		t.Fatalf("failed to load embedded NotoEmoji-400.ttf")
+	}
 
-	// Test directly using newFontFace which auto-fallbacks
+	// Verify fallback routing handles runes missing from Inter
+	var fallbackSymbol rune
+	for r := rune(0x2100); r <= rune(0x2BFF); r++ {
+		if interFont.Index(r) == 0 && symbolsFont.Index(r) != 0 {
+			fallbackSymbol = r
+			break
+		}
+	}
+	if fallbackSymbol == 0 {
+		t.Errorf("expected at least one symbol rune present in NotoSansSymbols but missing from Inter")
+	}
+	if arabicFont.Index('م') == 0 {
+		t.Errorf("expected NotoSansArabic to have >0 for 'م', got 0")
+	}
+
+	testText := "Kite " + string(fallbackSymbol) + " مرحبا 🔥"
+
 	face := newFontFace("Inter", false, false, 32)
+	defer face.Close()
 	adv := font.MeasureString(face, testText)
 	if adv <= 0 {
 		t.Fatalf("expected positive advance from newFontFace, got %v", adv)
@@ -51,7 +60,7 @@ func TestJapaneseFontFallback(t *testing.T) {
 	t.Logf("Measured text '%s': advance = %v", testText, float64(adv)/64.0)
 }
 
-func TestJapaneseFullTemplateRender(t *testing.T) {
+func TestEmbeddedFallbackFullTemplateRender(t *testing.T) {
 	data := &ImageData{
 		Layers: []Layer{
 			{
@@ -67,14 +76,14 @@ func TestJapaneseFullTemplateRender(t *testing.T) {
 			{
 				ID:         "username",
 				Type:       LayerTypeText,
-				Content:    "テスト(test)日. sgt",
+				Content:    "Kite ★ مرحبا ไทย हिन्दी 🔥",
 				FontFamily: "Inter",
 				FontSize:   28,
 				FontWeight: "bold",
 				Color:      "#ffffff",
 				X:          50,
 				Y:          80,
-				Width:      400,
+				Width:      500,
 				Height:     50,
 				Opacity:    1,
 				Visible:    true,
@@ -84,12 +93,12 @@ func TestJapaneseFullTemplateRender(t *testing.T) {
 
 	pngBytes, err := RenderPNG(600, 240, data, map[string]any{})
 	if err != nil {
-		t.Fatalf("RenderPNG failed with Japanese text: %v", err)
+		t.Fatalf("RenderPNG failed with fallback text: %v", err)
 	}
 	if len(pngBytes) < 500 {
 		t.Fatalf("expected valid PNG output, got %d bytes", len(pngBytes))
 	}
-	t.Logf("Successfully rendered Japanese template: %d bytes", len(pngBytes))
+	t.Logf("Successfully rendered fallback template: %d bytes", len(pngBytes))
 }
 
 func TestSolidVsGradientPreservation(t *testing.T) {

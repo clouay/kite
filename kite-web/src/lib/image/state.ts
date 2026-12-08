@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { ImageTemplate } from "@/lib/types/wire.gen";
-import { Layer } from "@/lib/types/image.gen";
+import { ImageData, Layer } from "@/lib/types/image.gen";
 
 interface HistoryState {
   past: ImageTemplate[];
@@ -50,6 +50,13 @@ export interface ImageEditorState {
   reorderLayers: (fromIndex: number, toIndex: number) => void;
   setSampleData: (sampleData: Record<string, any>) => void;
   replaceAll: (template: ImageTemplate) => void;
+  applyPreset: (preset: {
+    width: number;
+    height: number;
+    format?: string;
+    data: ImageData;
+    sample_data?: Record<string, any>;
+  }) => void;
 
   undo: () => void;
   redo: () => void;
@@ -57,15 +64,18 @@ export interface ImageEditorState {
   canRedo: () => boolean;
 }
 
-export const DEFAULT_PLACEHOLDER_PHOTO =
-  "https://cdn.discordapp.com/embed/avatars/0.png";
+export const DEFAULT_PLACEHOLDER_PHOTO = "/icons/icon-maskable-512x512.png";
+
+export function normalizeImageFormat(format?: string): "png" | "jpeg" {
+  const f = (format || "").trim().toLowerCase();
+  return f === "jpg" || f === "jpeg" ? "jpeg" : "png";
+}
 
 export interface PlaceholderMeta {
   key: string;
   isImage: boolean;
   isNumeric: boolean;
   isMax: boolean;
-  isStatus: boolean;
   fallbackValue: any;
 }
 
@@ -98,20 +108,12 @@ export function extractPlaceholdersFromLayers(
           continue;
         }
 
-        const isDecoration =
-          propName === "avatar_decoration" ||
-          /(decoration|frame|decor)/i.test(key);
-
         const isImage =
-          !isDecoration &&
-          (propName === "image_url" ||
-            layer.type === "image" ||
-            /(avatar|image|icon|photo|pfp|pic|banner|logo|thumbnail|img)/i.test(
-              key
-            ));
-
-        const isStatus =
-          propName === "status_value" || /(status|presence)/i.test(key);
+          propName === "image_url" ||
+          layer.type === "image" ||
+          /(avatar|image|icon|photo|pfp|pic|banner|logo|thumbnail|img)/i.test(
+            key
+          );
 
         const isMax =
           propName === "max_value" || /(max|limit|target|goal)/i.test(key);
@@ -124,13 +126,8 @@ export function extractPlaceholdersFromLayers(
           );
 
         let fallbackValue: any = `Sample ${key}`;
-        if (isDecoration) {
-          fallbackValue =
-            "https://cdn.discordapp.com/avatar-decoration-presets/a_1005898c6acf56a9ac5010baf444f6fd.png?size=240&passthrough=true";
-        } else if (isImage) {
+        if (isImage) {
           fallbackValue = DEFAULT_PLACEHOLDER_PHOTO;
-        } else if (isStatus) {
-          fallbackValue = "online";
         } else if (isMax) {
           fallbackValue = /(xp|exp|score)/i.test(key) ? 2000 : 100;
         } else if (isNumeric) {
@@ -147,7 +144,6 @@ export function extractPlaceholdersFromLayers(
             isImage,
             isNumeric,
             isMax,
-            isStatus,
             fallbackValue,
           });
         } else {
@@ -197,7 +193,8 @@ export function syncSampleDataWithLayers(
           (!sVal.startsWith("http://") &&
             !sVal.startsWith("https://") &&
             !sVal.startsWith("data:") &&
-            !sVal.startsWith("blob:"))
+            !sVal.startsWith("blob:") &&
+            !sVal.startsWith("/"))
         ) {
           nextData[key] = DEFAULT_PLACEHOLDER_PHOTO;
         } else {
@@ -682,6 +679,7 @@ export const useImageEditorStore = create<ImageEditorState>((set, get) => ({
     set({
       template: {
         ...template,
+        format: normalizeImageFormat(template.format),
         sample_data,
       },
       selectedLayerId: layers[0]?.id ?? null,
@@ -689,6 +687,34 @@ export const useImageEditorStore = create<ImageEditorState>((set, get) => ({
       history: { past: [], future: [] },
       hasUnsavedChanges: false,
     });
+  },
+
+  applyPreset: (preset) => {
+    flushContinuous(get, set);
+    const current = get().template;
+    const data: ImageData = JSON.parse(JSON.stringify(preset.data));
+    const layers = data.layers || [];
+    const sample_data = syncSampleDataWithLayers(
+      layers,
+      JSON.parse(JSON.stringify(preset.sample_data || {}))
+    );
+    set((state) => ({
+      hasUnsavedChanges: true,
+      selectedLayerId: null,
+      highlightedLayerId: null,
+      history: {
+        past: [...state.history.past.slice(-50), current],
+        future: [],
+      },
+      template: {
+        ...current,
+        width: preset.width,
+        height: preset.height,
+        format: normalizeImageFormat(preset.format || current.format),
+        data,
+        sample_data,
+      },
+    }));
   },
 
   undo: () => {

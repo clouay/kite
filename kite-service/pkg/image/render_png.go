@@ -22,6 +22,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	xdraw "golang.org/x/image/draw"
 	_ "golang.org/x/image/webp"
@@ -42,8 +43,7 @@ const (
 	// it renders with what it has after that.
 	renderFetchTimeout = 10 * time.Second
 	// maxFontSize bounds text sizes, newFontFace caps them at the same size.
-	maxFontSize             = 400
-	DefaultPlaceholderPhoto = "https://cdn.discordapp.com/embed/avatars/0.png"
+	maxFontSize = 400
 )
 
 var (
@@ -122,7 +122,45 @@ func measureTextWidth(face font.Face, s string) float64 {
 	return float64(font.MeasureString(face, s)) / 64.0
 }
 
+func measureTextWidthWithSpacing(face font.Face, s string, letterSpacing float64) float64 {
+	if s == "" {
+		return 0
+	}
+	w := measureTextWidth(face, s)
+	if letterSpacing != 0 {
+		runeCount := utf8.RuneCountInString(s)
+		if runeCount > 1 {
+			w += float64(runeCount-1) * letterSpacing
+		}
+	}
+	if w < 0 {
+		return 0
+	}
+	return w
+}
+
+func drawStringWithSpacing(dc *gg.Context, face font.Face, text string, x, y, letterSpacing float64) {
+	if text == "" {
+		return
+	}
+	if letterSpacing == 0 {
+		dc.DrawString(text, x, y)
+		return
+	}
+	curX := x
+	for _, r := range text {
+		dc.DrawString(string(r), curX, y)
+		if adv, ok := face.GlyphAdvance(r); ok {
+			curX += float64(adv)/64.0 + letterSpacing
+		}
+	}
+}
+
 func wrapTextCSS(face font.Face, text string, maxWidth float64) []string {
+	return wrapTextCSSWithSpacing(face, text, maxWidth, 0)
+}
+
+func wrapTextCSSWithSpacing(face font.Face, text string, maxWidth float64, letterSpacing float64) []string {
 	paragraphs := strings.Split(text, "\n")
 	if maxWidth <= 10 {
 		return paragraphs
@@ -137,7 +175,7 @@ func wrapTextCSS(face font.Face, text string, maxWidth float64) []string {
 		current := words[0]
 		for _, word := range words[1:] {
 			candidate := current + " " + word
-			if measureTextWidth(face, candidate) <= maxWidth {
+			if measureTextWidthWithSpacing(face, candidate, letterSpacing) <= maxWidth {
 				current = candidate
 			} else {
 				lines = append(lines, current)
@@ -152,7 +190,7 @@ func wrapTextCSS(face font.Face, text string, maxWidth float64) []string {
 	return lines
 }
 
-func drawCSSTextBlock(dc *gg.Context, face font.Face, lines []string, x, y, w, h, fontSize, lineHeight float64, align, vAlign string) {
+func drawCSSTextBlock(dc *gg.Context, face font.Face, lines []string, x, y, w, h, fontSize, lineHeight, letterSpacing float64, align, vAlign string) {
 	if len(lines) == 0 {
 		return
 	}
@@ -172,7 +210,7 @@ func drawCSSTextBlock(dc *gg.Context, face font.Face, lines []string, x, y, w, h
 		topY = y
 	}
 	for i, line := range lines {
-		lw := measureTextWidth(face, line)
+		lw := measureTextWidthWithSpacing(face, line, letterSpacing)
 		lx := x
 		switch align {
 		case "center":
@@ -182,7 +220,7 @@ func drawCSSTextBlock(dc *gg.Context, face font.Face, lines []string, x, y, w, h
 		}
 		lineCenterY := topY + (float64(i)+0.5)*lineH
 		baselineY := lineCenterY + (ascent-descent)/2.0
-		dc.DrawString(line, lx, baselineY)
+		drawStringWithSpacing(dc, face, line, lx, baselineY, letterSpacing)
 	}
 }
 
@@ -752,6 +790,40 @@ func makeSilhouette(src image.Image, tint color.Color) *image.NRGBA {
 	return dst
 }
 
+// LayerRenderContext carries the state needed to render a single layer onto a PNG canvas.
+type LayerRenderContext struct {
+	Fetcher *imageFetcher
+	DC      *gg.Context
+	Layer   Layer
+	Vars    map[string]any
+	X, Y    float64
+	Opacity float64
+	Index   int
+}
+
+// LayerRendererFunc renders a single layer type onto the PNG context.
+type LayerRendererFunc func(ctx *LayerRenderContext)
+
+var layerRenderers = map[string]LayerRendererFunc{}
+
+// RegisterLayerRenderer registers a PNG renderer for a layer type.
+func RegisterLayerRenderer(layerType string, fn LayerRendererFunc) {
+	if layerType == "" || fn == nil {
+		return
+	}
+	layerRenderers[layerType] = fn
+}
+
+func init() {
+	RegisterLayerRenderer(string(LayerTypeBackground), renderShapeLayerPNG)
+	RegisterLayerRenderer(string(LayerTypeShape), renderShapeLayerPNG)
+	RegisterLayerRenderer(string(LayerTypeText), renderTextLayerPNG)
+	RegisterLayerRenderer(string(LayerTypeImage), renderImageLayerPNG)
+	RegisterLayerRenderer(string(LayerTypeProgressBar), renderProgressBarLayerPNG)
+	RegisterLayerRenderer(string(LayerTypeBadge), renderBadgeLayerPNG)
+	RegisterLayerRenderer(string(LayerTypeRepeater), renderRepeaterLayerPNG)
+}
+
 func renderLayerPNG(f *imageFetcher, dc *gg.Context, layer Layer, vars map[string]any, offsetX, offsetY float64, idx int) {
 	opacity := layer.Opacity
 	if opacity <= 0 {
@@ -773,792 +845,735 @@ func renderLayerPNG(f *imageFetcher, dc *gg.Context, layer Layer, vars map[strin
 		dc.RotateAbout(gg.Radians(layer.Rotation), cx, cy)
 	}
 
-	switch layer.Type {
-	case LayerTypeBackground, "shape":
-		shapeKind := layer.ShapeType
-		if layer.Type == LayerTypeBackground {
-			shapeKind = "rectangle"
-		}
+	if fn := layerRenderers[string(layer.Type)]; fn != nil {
+		fn(&LayerRenderContext{
+			Fetcher: f,
+			DC:      dc,
+			Layer:   layer,
+			Vars:    vars,
+			X:       x,
+			Y:       y,
+			Opacity: opacity,
+			Index:   idx,
+		})
+	}
+}
 
-		// Draw soft drop shadow if requested
-		if layer.ShadowBlur > 0 || layer.ShadowColor != "" {
-			sc := layer.ShadowColor
-			if sc == "" {
-				sc = "rgba(0,0,0,0.45)"
-			}
-			blurSteps := 3
-			maxSpread := math.Min(16, math.Max(2, layer.ShadowBlur*0.5))
-			for s := blurSteps; s >= 1; s-- {
-				spread := maxSpread * (float64(s) / float64(blurSteps))
-				stepAlpha := (opacity * 0.35) / float64(blurSteps)
-				dc.SetColor(parseColor(sc, stepAlpha))
-				drawShapePath(dc, x-spread/2, y-spread/2+2, layer.Width+spread, layer.Height+spread, layer.BorderRadius+spread/2, shapeKind)
-				dc.Fill()
-			}
-		}
+func renderShapeLayerPNG(ctx *LayerRenderContext) {
+	dc, layer, vars, x, y, opacity := ctx.DC, ctx.Layer, ctx.Vars, ctx.X, ctx.Y, ctx.Opacity
 
-		// Apply glassmorphism backdrop blur if configured
-		if layer.BackdropBlur > 0 && layer.Rotation == 0 {
-			bx := int(math.Max(0, x))
-			by := int(math.Max(0, y))
-			bw := int(math.Min(float64(dc.Width()-bx), layer.Width))
-			bh := int(math.Min(float64(dc.Height()-by), layer.Height))
-			if bw > 2 && bh > 2 {
-				sub := image.NewNRGBA(image.Rect(0, 0, bw, bh))
-				draw.Draw(sub, sub.Bounds(), dc.Image(), image.Point{X: bx, Y: by}, draw.Src)
-				blurred := boxBlurImage(sub, int(math.Round(layer.BackdropBlur/2)))
-				dc.Push()
-				drawShapePath(dc, x, y, layer.Width, layer.Height, layer.BorderRadius, shapeKind)
-				dc.Clip()
-				dc.DrawImage(blurred, bx, by)
-				dc.Pop()
-				dc.ResetClip()
-			}
-		}
+	shapeKind := layer.ShapeType
+	if layer.Type == LayerTypeBackground {
+		shapeKind = "rectangle"
+	}
 
-		hasGrad := (layer.FillType == "gradient" || layer.FillType == "linear-gradient" || (layer.FillType == "" && layer.Gradient != nil && len(layer.Gradient.Stops) > 0)) && layer.FillType != "solid"
-		var pat gg.Pattern
-		if hasGrad {
-			pat = createLinearGradient(x, y, layer.Width, layer.Height, layer.Gradient, vars, opacity)
+	// Draw soft drop shadow if requested
+	if layer.ShadowBlur > 0 || layer.ShadowColor != "" {
+		sc := layer.ShadowColor
+		if sc == "" {
+			sc = "rgba(0,0,0,0.45)"
 		}
-		if pat != nil {
-			dc.SetFillStyle(pat)
-		} else {
-			col := layer.Color
-			if col == "" {
-				if layer.Type == LayerTypeBackground {
-					col = "#1e1f22"
-				} else {
-					col = "#2b2d31"
-				}
-			}
-			col = interpolateString(col, vars)
-			dc.SetColor(parseColor(col, opacity))
+		blurSteps := 3
+		maxSpread := math.Min(16, math.Max(2, layer.ShadowBlur*0.5))
+		for s := blurSteps; s >= 1; s-- {
+			spread := maxSpread * (float64(s) / float64(blurSteps))
+			stepAlpha := (opacity * 0.35) / float64(blurSteps)
+			dc.SetColor(parseColor(sc, stepAlpha))
+			drawShapePath(dc, x-spread/2, y-spread/2+2, layer.Width+spread, layer.Height+spread, layer.BorderRadius+spread/2, shapeKind)
+			dc.Fill()
 		}
+	}
 
-		drawShapePath(dc, x, y, layer.Width, layer.Height, layer.BorderRadius, shapeKind)
-		dc.Fill()
-
-		if layer.BorderWidth > 0 {
-			bc := layer.BorderColor
-			if bc == "" {
-				bc = "#3f4147"
-			}
-			bc = interpolateString(bc, vars)
-			dc.SetColor(parseColor(bc, opacity))
-			dc.SetLineWidth(layer.BorderWidth)
+	// Apply glassmorphism backdrop blur if configured
+	if layer.BackdropBlur > 0 && layer.Rotation == 0 {
+		bx := int(math.Max(0, x))
+		by := int(math.Max(0, y))
+		bw := int(math.Min(float64(dc.Width()-bx), layer.Width))
+		bh := int(math.Min(float64(dc.Height()-by), layer.Height))
+		if bw > 2 && bh > 2 {
+			sub := image.NewNRGBA(image.Rect(0, 0, bw, bh))
+			draw.Draw(sub, sub.Bounds(), dc.Image(), image.Point{X: bx, Y: by}, draw.Src)
+			blurred := boxBlurImage(sub, int(math.Round(layer.BackdropBlur/2)))
+			dc.Push()
 			drawShapePath(dc, x, y, layer.Width, layer.Height, layer.BorderRadius, shapeKind)
-			dc.Stroke()
+			dc.Clip()
+			dc.DrawImage(blurred, bx, by)
+			dc.Pop()
+			dc.ResetClip()
 		}
+	}
 
-	case LayerTypeText:
-		content := resolveLayerValue(layer, "text", layer.Content, vars)
-		text := interpolateString(content, vars)
-		if text == "" {
-			return
+	hasGrad := (layer.FillType == "gradient" || layer.FillType == "linear-gradient" || (layer.FillType == "" && layer.Gradient != nil && len(layer.Gradient.Stops) > 0)) && layer.FillType != "solid"
+	var pat gg.Pattern
+	if hasGrad {
+		pat = createLinearGradient(x, y, layer.Width, layer.Height, layer.Gradient, vars, opacity)
+	}
+	if pat != nil {
+		dc.SetFillStyle(pat)
+	} else {
+		col := layer.Color
+		if col == "" {
+			if layer.Type == LayerTypeBackground {
+				col = "#1e1f22"
+			} else {
+				col = "#2b2d31"
+			}
 		}
-		switch strings.ToLower(layer.TextTransform) {
-		case "uppercase":
-			text = strings.ToUpper(text)
-		case "lowercase":
-			text = strings.ToLower(text)
-		}
+		col = interpolateString(col, vars)
+		dc.SetColor(parseColor(col, opacity))
+	}
 
-		fontSize := layer.FontSize
-		if fontSize <= 0 {
-			fontSize = 16
+	drawShapePath(dc, x, y, layer.Width, layer.Height, layer.BorderRadius, shapeKind)
+	dc.Fill()
+
+	if layer.BorderWidth > 0 {
+		bc := layer.BorderColor
+		if bc == "" {
+			bc = "#3f4147"
 		}
-		if fontSize > maxFontSize {
-			fontSize = maxFontSize
+		bc = interpolateString(bc, vars)
+		bw := layer.BorderWidth
+		half := bw / 2.0
+		dc.SetColor(parseColor(bc, opacity))
+		dc.SetLineWidth(bw)
+		drawShapePath(dc, x+half, y+half, math.Max(0, layer.Width-bw), math.Max(0, layer.Height-bw), math.Max(0, layer.BorderRadius-half), shapeKind)
+		dc.Stroke()
+	}
+}
+
+func renderTextLayerPNG(ctx *LayerRenderContext) {
+	dc, layer, vars, x, y, opacity := ctx.DC, ctx.Layer, ctx.Vars, ctx.X, ctx.Y, ctx.Opacity
+
+	content := resolveLayerValue(layer, "text", layer.Content, vars)
+	text := interpolateString(content, vars)
+	if text == "" {
+		return
+	}
+	switch strings.ToLower(layer.TextTransform) {
+	case "uppercase":
+		text = strings.ToUpper(text)
+	case "lowercase":
+		text = strings.ToLower(text)
+	}
+
+	fontSize := layer.FontSize
+	if fontSize <= 0 {
+		fontSize = 16
+	}
+	if fontSize > maxFontSize {
+		fontSize = maxFontSize
+	}
+	isBold := strings.EqualFold(layer.FontWeight, "bold") || layer.FontWeight == "600" || layer.FontWeight == "700" || layer.FontWeight == "800" || layer.FontWeight == "900" || strings.Contains(strings.ToLower(layer.FontFamily), "impact")
+	isItalic := strings.EqualFold(layer.FontStyle, "italic")
+	face := newFontFace(layer.FontFamily, isBold, isItalic, fontSize)
+	dc.SetFontFace(face)
+
+	// Dynamic Auto-Fit: the largest size from 8 up that fits layer.Width,
+	// found by halving the range instead of trying every size.
+	if layer.AutoFit && layer.Width > 10 && fontSize > 8 && measureTextWidthWithSpacing(face, text, layer.LetterSpacing) > layer.Width {
+		lo, hi := 8.0, math.Ceil(fontSize)-1
+		best := lo
+		for lo <= hi {
+			mid := math.Floor((lo + hi) / 2)
+			if measureTextWidthWithSpacing(newFontFace(layer.FontFamily, isBold, isItalic, mid), text, layer.LetterSpacing) <= layer.Width {
+				best = mid
+				lo = mid + 1
+			} else {
+				hi = mid - 1
+			}
 		}
-		isBold := strings.EqualFold(layer.FontWeight, "bold") || layer.FontWeight == "600" || layer.FontWeight == "700" || layer.FontWeight == "800" || layer.FontWeight == "900" || strings.Contains(strings.ToLower(layer.FontFamily), "impact")
-		isItalic := strings.EqualFold(layer.FontStyle, "italic")
-		face := newFontFace(layer.FontFamily, isBold, isItalic, fontSize)
+		fontSize = best
+		face = newFontFace(layer.FontFamily, isBold, isItalic, fontSize)
 		dc.SetFontFace(face)
+	}
 
-		// Dynamic Auto-Fit: the largest size from 8 up that fits layer.Width,
-		// found by halving the range instead of trying every size.
-		if layer.AutoFit && layer.Width > 10 && fontSize > 8 && measureTextWidth(face, text) > layer.Width {
-			lo, hi := 8.0, math.Ceil(fontSize)-1
-			best := lo
+	// Truncate with ellipsis if enabled
+	if layer.Truncate && layer.Width > 10 {
+		tw := measureTextWidthWithSpacing(face, text, layer.LetterSpacing)
+		if tw > layer.Width {
+			runes := []rune(text)
+			lo, hi := 1, len(runes)-1
+			best := ""
 			for lo <= hi {
-				mid := math.Floor((lo + hi) / 2)
-				if measureTextWidth(newFontFace(layer.FontFamily, isBold, isItalic, mid), text) <= layer.Width {
-					best = mid
+				mid := (lo + hi) / 2
+				candidate := string(runes[:mid]) + "…"
+				if measureTextWidthWithSpacing(face, candidate, layer.LetterSpacing) <= layer.Width {
+					best = candidate
 					lo = mid + 1
 				} else {
 					hi = mid - 1
 				}
 			}
-			fontSize = best
-			face = newFontFace(layer.FontFamily, isBold, isItalic, fontSize)
-			dc.SetFontFace(face)
-		}
-
-		// Truncate with ellipsis if enabled
-		if layer.Truncate && layer.Width > 10 {
-			tw := measureTextWidth(face, text)
-			if tw > layer.Width {
-				// The longest start of the text that fits with the ellipsis,
-				// found by halving the range instead of trying every length.
-				runes := []rune(text)
-				lo, hi := 1, len(runes)-1
-				best := ""
-				for lo <= hi {
-					mid := (lo + hi) / 2
-					candidate := string(runes[:mid]) + "…"
-					if measureTextWidth(face, candidate) <= layer.Width {
-						best = candidate
-						lo = mid + 1
-					} else {
-						hi = mid - 1
-					}
-				}
-				if best != "" {
-					text = best
-				}
+			if best != "" {
+				text = best
 			}
 		}
+	}
 
-		lineSpacing := layer.LineHeight
-		if lineSpacing <= 0 {
-			lineSpacing = 1.25
+	lineSpacing := layer.LineHeight
+	if lineSpacing <= 0 {
+		lineSpacing = 1.25
+	}
+
+	var lines []string
+	if layer.Truncate {
+		lines = strings.Split(text, "\n")
+	} else {
+		lines = wrapTextCSSWithSpacing(face, text, layer.Width, layer.LetterSpacing)
+	}
+
+	hAlign := "left"
+	vAlign := "middle"
+	if layer.VerticalAlign != "" {
+		vAlign = strings.ToLower(strings.TrimSpace(layer.VerticalAlign))
+	}
+
+	rawAlign := strings.ToLower(strings.TrimSpace(layer.TextAlign))
+	if strings.Contains(rawAlign, "top") {
+		vAlign = "top"
+	} else if strings.Contains(rawAlign, "bottom") {
+		vAlign = "bottom"
+	}
+
+	if strings.Contains(rawAlign, "right") {
+		hAlign = "right"
+	} else if strings.Contains(rawAlign, "center") || rawAlign == "middle" {
+		hAlign = "center"
+	}
+
+	// Draw text shadow if specified
+	if layer.ShadowBlur > 0 || layer.ShadowColor != "" {
+		sc := layer.ShadowColor
+		if sc == "" {
+			sc = "rgba(0,0,0,0.6)"
 		}
+		dc.SetColor(parseColor(interpolateString(sc, vars), opacity*0.75))
+		drawCSSTextBlock(dc, face, lines, x+2, y+2, layer.Width, layer.Height, fontSize, lineSpacing, layer.LetterSpacing, hAlign, vAlign)
+	}
 
-		var lines []string
-		if layer.Truncate {
-			lines = strings.Split(text, "\n")
-		} else {
-			lines = wrapTextCSS(face, text, layer.Width)
+	// Draw text outline/stroke if specified
+	if layer.StrokeWidth > 0 && layer.StrokeColor != "" {
+		dc.SetColor(parseColor(interpolateString(layer.StrokeColor, vars), opacity))
+		sw := math.Min(8, layer.StrokeWidth)
+		offsets := [][2]float64{
+			{-sw, 0}, {sw, 0}, {0, -sw}, {0, sw},
+			{-sw * 0.7, -sw * 0.7}, {sw * 0.7, -sw * 0.7},
+			{-sw * 0.7, sw * 0.7}, {sw * 0.7, sw * 0.7},
 		}
-
-		hAlign := "left"
-		vAlign := "middle"
-		if layer.VerticalAlign != "" {
-			vAlign = strings.ToLower(strings.TrimSpace(layer.VerticalAlign))
+		for _, off := range offsets {
+			drawCSSTextBlock(dc, face, lines, x+off[0], y+off[1], layer.Width, layer.Height, fontSize, lineSpacing, layer.LetterSpacing, hAlign, vAlign)
 		}
+	}
 
-		rawAlign := strings.ToLower(strings.TrimSpace(layer.TextAlign))
-		if strings.Contains(rawAlign, "top") {
-			vAlign = "top"
-		} else if strings.Contains(rawAlign, "bottom") {
-			vAlign = "bottom"
+	textColor := layer.Color
+	if textColor == "" {
+		textColor = "#ffffff"
+	}
+	textColor = interpolateString(textColor, vars)
+	dc.SetColor(parseColor(textColor, opacity))
+	drawCSSTextBlock(dc, face, lines, x, y, layer.Width, layer.Height, fontSize, lineSpacing, layer.LetterSpacing, hAlign, vAlign)
+}
+
+func renderImageLayerPNG(ctx *LayerRenderContext) {
+	f, dc, layer, vars, x, y, opacity := ctx.Fetcher, ctx.DC, ctx.Layer, ctx.Vars, ctx.X, ctx.Y, ctx.Opacity
+
+	imgSrc := resolveLayerValue(layer, "image_url", layer.ImageURL, vars)
+	imgURL := interpolateString(imgSrc, vars)
+	var img image.Image
+	if imgURL != "" {
+		img = f.get(imgURL)
+	}
+	if img == nil {
+		img = f.get(DefaultPlaceholderPhoto)
+	}
+
+	if img != nil && layer.Blur > 0 {
+		// Blur at the size the image is drawn at, which is cheaper for big
+		// images and matches the editor, where the blur is in canvas pixels.
+		img = boxBlurImage(scaleDownToCover(img, layer.Width, layer.Height), int(math.Round(layer.Blur)))
+	}
+
+	maskShape := strings.ToLower(layer.Mask)
+	r := clampRadius(layer.BorderRadius, layer.Width, layer.Height)
+	if maskShape == "circle" {
+		r = math.Min(layer.Width, layer.Height) / 2
+	}
+
+	isSilhouetteBorder := (layer.BorderMode == "silhouette") || (layer.BorderMode != "box" && maskShape == "" && r == 0)
+	isSilhouetteShadow := (layer.ShadowMode == "silhouette") || (layer.ShadowMode != "box" && maskShape == "" && r == 0)
+
+	if img == nil {
+		dc.Push()
+		drawShapePath(dc, x, y, layer.Width, layer.Height, r, maskShape)
+		dc.Clip()
+		dc.SetColor(parseColor("#2b2d31", opacity))
+		dc.DrawRectangle(x, y, layer.Width, layer.Height)
+		dc.Fill()
+		dc.SetFontFace(newFontFace("", true, false, 12))
+		dc.SetColor(parseColor("#949ba4", opacity))
+		dc.DrawStringAnchored("Image", x+layer.Width/2, y+layer.Height/2, 0.5, 0.5)
+		dc.Pop()
+		dc.ResetClip()
+		return
+	}
+
+	// Compute placement & scale for ObjectFit
+	srcBounds := img.Bounds()
+	srcW := float64(srcBounds.Dx())
+	srcH := float64(srcBounds.Dy())
+	fitMode := strings.ToLower(layer.ObjectFit)
+	if fitMode == "" {
+		fitMode = "cover"
+	}
+
+	var transX, transY, scaleX, scaleY float64
+	switch fitMode {
+	case "fill", "stretch":
+		scaleX = layer.Width / srcW
+		scaleY = layer.Height / srcH
+		transX = x
+		transY = y
+	case "contain":
+		scale := math.Min(layer.Width/srcW, layer.Height/srcH)
+		scaleX = scale
+		scaleY = scale
+		drawW := srcW * scale
+		drawH := srcH * scale
+		transX = x + (layer.Width-drawW)/2
+		transY = y + (layer.Height-drawH)/2
+	default: // "cover"
+		scale := math.Max(layer.Width/srcW, layer.Height/srcH)
+		scaleX = scale
+		scaleY = scale
+		drawW := srcW * scale
+		drawH := srcH * scale
+		transX = x + (layer.Width-drawW)/2
+		transY = y + (layer.Height-drawH)/2
+	}
+
+	// 1. Draw Drop Shadow
+	if layer.ShadowBlur > 0 || layer.ShadowColor != "" {
+		sc := layer.ShadowColor
+		if sc == "" {
+			sc = "rgba(0,0,0,0.45)"
 		}
-
-		if strings.Contains(rawAlign, "right") {
-			hAlign = "right"
-		} else if strings.Contains(rawAlign, "center") || rawAlign == "middle" {
-			hAlign = "center"
-		}
-
-		// Draw text shadow if specified
-		if layer.ShadowBlur > 0 || layer.ShadowColor != "" {
-			sc := layer.ShadowColor
-			if sc == "" {
-				sc = "rgba(0,0,0,0.6)"
+		if isSilhouetteShadow {
+			shadowCol := parseColor(sc, opacity*0.6)
+			shadowSil := makeSilhouette(img, shadowCol)
+			blurRad := int(math.Round(layer.ShadowBlur / 2))
+			if blurRad < 2 {
+				blurRad = 2
 			}
-			dc.SetColor(parseColor(sc, opacity*0.75))
-			drawCSSTextBlock(dc, face, lines, x+2, y+2, layer.Width, layer.Height, fontSize, lineSpacing, hAlign, vAlign)
-		}
-
-		// Draw text outline/stroke if specified
-		if layer.StrokeWidth > 0 && layer.StrokeColor != "" {
-			dc.SetColor(parseColor(interpolateString(layer.StrokeColor, vars), opacity))
-			sw := math.Min(8, layer.StrokeWidth)
-			offsets := [][2]float64{
-				{-sw, 0}, {sw, 0}, {0, -sw}, {0, sw},
-				{-sw * 0.7, -sw * 0.7}, {sw * 0.7, -sw * 0.7},
-				{-sw * 0.7, sw * 0.7}, {sw * 0.7, sw * 0.7},
-			}
-			for _, off := range offsets {
-				drawCSSTextBlock(dc, face, lines, x+off[0], y+off[1], layer.Width, layer.Height, fontSize, lineSpacing, hAlign, vAlign)
-			}
-		}
-
-		textColor := layer.Color
-		if textColor == "" {
-			textColor = "#ffffff"
-		}
-		textColor = interpolateString(textColor, vars)
-		dc.SetColor(parseColor(textColor, opacity))
-		drawCSSTextBlock(dc, face, lines, x, y, layer.Width, layer.Height, fontSize, lineSpacing, hAlign, vAlign)
-
-	case LayerTypeImage:
-		imgSrc := resolveLayerValue(layer, "image_url", layer.ImageURL, vars)
-		imgURL := interpolateString(imgSrc, vars)
-		var img image.Image
-		if imgURL != "" {
-			img = f.get(imgURL)
-		}
-		if img == nil {
-			img = f.get(DefaultPlaceholderPhoto)
-		}
-
-		if img != nil && layer.Blur > 0 {
-			// Blur at the size the image is drawn at, which is cheaper for big
-			// images and matches the editor, where the blur is in canvas pixels.
-			img = boxBlurImage(scaleDownToCover(img, layer.Width, layer.Height), int(math.Round(layer.Blur)))
-		}
-
-		maskShape := strings.ToLower(layer.Mask)
-		r := clampRadius(layer.BorderRadius, layer.Width, layer.Height)
-		if maskShape == "circle" {
-			r = math.Min(layer.Width, layer.Height) / 2
-		}
-
-		isSilhouetteBorder := (layer.BorderMode == "silhouette") || (layer.BorderMode != "box" && maskShape == "" && r == 0)
-		isSilhouetteShadow := (layer.ShadowMode == "silhouette") || (layer.ShadowMode != "box" && maskShape == "" && r == 0)
-
-		if img == nil {
+			blurred := boxBlurImage(shadowSil, blurRad)
 			dc.Push()
+			dc.Translate(transX, transY+2)
+			dc.Scale(scaleX, scaleY)
+			dc.DrawImage(blurred, 0, 0)
+			dc.Pop()
+		} else {
+			dc.Push()
+			dc.SetColor(parseColor(sc, opacity*0.55))
+			spread := 3.0
+			drawShapePath(dc, x-spread, y-spread+2, layer.Width+spread*2, layer.Height+spread*2, r+spread, maskShape)
+			dc.Fill()
+			dc.Pop()
+		}
+	}
+
+	// 2. Draw Silhouette Outline (Sticker Border)
+	if isSilhouetteBorder && layer.BorderWidth > 0 {
+		bc := layer.BorderColor
+		if bc == "" {
+			bc = "#ffffff"
+		}
+		bc = interpolateString(bc, vars)
+		borderCol := parseColor(bc, opacity)
+		borderSil := makeSilhouette(img, borderCol)
+
+		bw := layer.BorderWidth
+		steps := 16
+		for i := 0; i < steps; i++ {
+			ang := float64(i) * 2.0 * math.Pi / float64(steps)
+			ox := math.Cos(ang) * bw
+			oy := math.Sin(ang) * bw
+			dc.Push()
+			dc.Translate(transX+ox, transY+oy)
+			dc.Scale(scaleX, scaleY)
+			dc.DrawImage(borderSil, 0, 0)
+			dc.Pop()
+		}
+	}
+
+	// 3. Draw Image
+	dc.Push()
+	if maskShape != "" || r > 0 {
+		drawShapePath(dc, x, y, layer.Width, layer.Height, r, maskShape)
+		dc.Clip()
+	}
+	dc.Translate(transX, transY)
+	dc.Scale(scaleX, scaleY)
+	dc.DrawImage(img, 0, 0)
+	dc.Pop()
+	dc.ResetClip()
+
+	// 4. Draw Overlay Tint
+	if layer.OverlayColor != "" {
+		dc.Push()
+		if maskShape != "" || r > 0 {
 			drawShapePath(dc, x, y, layer.Width, layer.Height, r, maskShape)
 			dc.Clip()
-			dc.SetColor(parseColor("#2b2d31", opacity))
-			dc.DrawRectangle(x, y, layer.Width, layer.Height)
-			dc.Fill()
-			dc.SetFontFace(newFontFace("", true, false, 12))
-			dc.SetColor(parseColor("#949ba4", opacity))
-			dc.DrawStringAnchored("Image", x+layer.Width/2, y+layer.Height/2, 0.5, 0.5)
-			dc.Pop()
-			dc.ResetClip()
-		} else {
-			// Compute placement & scale for ObjectFit
-			srcBounds := img.Bounds()
-			srcW := float64(srcBounds.Dx())
-			srcH := float64(srcBounds.Dy())
-			fitMode := strings.ToLower(layer.ObjectFit)
-			if fitMode == "" {
-				fitMode = "cover"
-			}
-
-			var transX, transY, scaleX, scaleY float64
-			switch fitMode {
-			case "fill", "stretch":
-				scaleX = layer.Width / srcW
-				scaleY = layer.Height / srcH
-				transX = x
-				transY = y
-			case "contain":
-				scale := math.Min(layer.Width/srcW, layer.Height/srcH)
-				scaleX = scale
-				scaleY = scale
-				drawW := srcW * scale
-				drawH := srcH * scale
-				transX = x + (layer.Width-drawW)/2
-				transY = y + (layer.Height-drawH)/2
-			default: // "cover"
-				scale := math.Max(layer.Width/srcW, layer.Height/srcH)
-				scaleX = scale
-				scaleY = scale
-				drawW := srcW * scale
-				drawH := srcH * scale
-				transX = x + (layer.Width-drawW)/2
-				transY = y + (layer.Height-drawH)/2
-			}
-
-			// 1. Draw Drop Shadow
-			if layer.ShadowBlur > 0 || layer.ShadowColor != "" {
-				sc := layer.ShadowColor
-				if sc == "" {
-					sc = "rgba(0,0,0,0.45)"
-				}
-				if isSilhouetteShadow {
-					shadowCol := parseColor(sc, opacity*0.6)
-					shadowSil := makeSilhouette(img, shadowCol)
-					blurRad := int(math.Round(layer.ShadowBlur / 2))
-					if blurRad < 2 {
-						blurRad = 2
-					}
-					blurred := boxBlurImage(shadowSil, blurRad)
-					dc.Push()
-					dc.Translate(transX, transY+2)
-					dc.Scale(scaleX, scaleY)
-					dc.DrawImage(blurred, 0, 0)
-					dc.Pop()
-				} else {
-					dc.Push()
-					dc.SetColor(parseColor(sc, opacity*0.55))
-					spread := 3.0
-					drawShapePath(dc, x-spread, y-spread+2, layer.Width+spread*2, layer.Height+spread*2, r+spread, maskShape)
-					dc.Fill()
-					dc.Pop()
-				}
-			}
-
-			// 2. Draw Silhouette Outline (Sticker Border)
-			if isSilhouetteBorder && layer.BorderWidth > 0 {
-				bc := layer.BorderColor
-				if bc == "" {
-					bc = "#ffffff"
-				}
-				bc = interpolateString(bc, vars)
-				borderCol := parseColor(bc, opacity)
-				borderSil := makeSilhouette(img, borderCol)
-
-				bw := layer.BorderWidth
-				steps := 16
-				for i := 0; i < steps; i++ {
-					ang := float64(i) * 2.0 * math.Pi / float64(steps)
-					ox := math.Cos(ang) * bw
-					oy := math.Sin(ang) * bw
-					dc.Push()
-					dc.Translate(transX+ox, transY+oy)
-					dc.Scale(scaleX, scaleY)
-					dc.DrawImage(borderSil, 0, 0)
-					dc.Pop()
-				}
-			}
-
-			// 3. Draw Image
-			dc.Push()
-			if maskShape != "" || r > 0 {
-				drawShapePath(dc, x, y, layer.Width, layer.Height, r, maskShape)
-				dc.Clip()
-			}
-			dc.Translate(transX, transY)
-			dc.Scale(scaleX, scaleY)
-			dc.DrawImage(img, 0, 0)
-			dc.Pop()
-			dc.ResetClip()
-
-			// 4. Draw Overlay Tint
-			if layer.OverlayColor != "" {
-				dc.Push()
-				if maskShape != "" || r > 0 {
-					drawShapePath(dc, x, y, layer.Width, layer.Height, r, maskShape)
-					dc.Clip()
-				}
-				dc.SetColor(parseColor(interpolateString(layer.OverlayColor, vars), opacity))
-				dc.DrawRectangle(x, y, layer.Width, layer.Height)
-				dc.Fill()
-				dc.Pop()
-				dc.ResetClip()
-			}
-
-			// 5. Draw Bounding Box Border (if not silhouette mode)
-			if !isSilhouetteBorder && layer.BorderWidth > 0 {
-				bc := layer.BorderColor
-				if bc == "" {
-					bc = "#ffffff"
-				}
-				bc = interpolateString(bc, vars)
-				dc.Push()
-				dc.SetColor(parseColor(bc, opacity))
-				dc.SetLineWidth(layer.BorderWidth)
-				drawShapePath(dc, x, y, layer.Width, layer.Height, r, maskShape)
-				dc.Stroke()
-				dc.Pop()
-			}
 		}
+		dc.SetColor(parseColor(interpolateString(layer.OverlayColor, vars), opacity))
+		dc.DrawRectangle(x, y, layer.Width, layer.Height)
+		dc.Fill()
+		dc.Pop()
+		dc.ResetClip()
+	}
 
-		// Optional Discord Avatar Decoration / Collectible Frame
-		if layer.AvatarDecoration != "" {
-			decorURL := interpolateString(layer.AvatarDecoration, vars)
-			if decorURL != "" {
-				decorImg := f.get(decorURL)
-				if decorImg != nil {
-					srcB := decorImg.Bounds()
-					sW := float64(srcB.Dx())
-					sH := float64(srcB.Dy())
-					if sW > 0 && sH > 0 {
-						minDim := math.Min(layer.Width, layer.Height)
-						decorSize := minDim * 1.2
-						decorX := x + (layer.Width-decorSize)/2
-						decorY := y + (layer.Height-decorSize)/2
-						dc.Push()
-						dc.Translate(decorX, decorY)
-						dc.Scale(decorSize/sW, decorSize/sH)
-						dc.DrawImage(decorImg, 0, 0)
-						dc.Pop()
-					}
-				}
-			}
+	// 5. Draw Bounding Box Border (if not silhouette mode), inset half-stroke to match CSS border-box
+	if !isSilhouetteBorder && layer.BorderWidth > 0 {
+		bc := layer.BorderColor
+		if bc == "" {
+			bc = "#ffffff"
 		}
+		bc = interpolateString(bc, vars)
+		bw := layer.BorderWidth
+		half := bw / 2.0
+		dc.Push()
+		dc.SetColor(parseColor(bc, opacity))
+		dc.SetLineWidth(bw)
+		drawShapePath(dc, x+half, y+half, math.Max(0, layer.Width-bw), math.Max(0, layer.Height-bw), math.Max(0, r-half), maskShape)
+		dc.Stroke()
+		dc.Pop()
+	}
+}
 
-		// Optional Discord Status Indicator Dot (online, idle, dnd, offline, streaming)
-		if layer.StatusValue != "" {
-			statusStr := strings.ToLower(strings.TrimSpace(interpolateString(layer.StatusValue, vars)))
-			if strings.HasPrefix(statusStr, "{{") {
-				statusStr = "online"
-			}
-			statusCol := ""
-			switch statusStr {
-			case "online", "active":
-				statusCol = "#23a55a"
-			case "idle", "away":
-				statusCol = "#f0b232"
-			case "dnd", "do_not_disturb":
-				statusCol = "#f23f43"
-			case "offline", "invisible":
-				statusCol = "#80848e"
-			case "streaming":
-				statusCol = "#593695"
-			}
-			if statusCol != "" {
-				minDim := math.Min(layer.Width, layer.Height)
-				dotR := math.Max(6, minDim*0.14)
-				isCircular := layer.Mask == "circle" || layer.BorderRadius >= minDim*0.4
-				var dotX, dotY float64
-				if isCircular {
-					dotX = x + layer.Width*0.85
-					dotY = y + layer.Height*0.85
-				} else {
-					dotX = x + layer.Width - dotR*0.85
-					dotY = y + layer.Height - dotR*0.85
-				}
-				dc.Push()
-				// Outer border ring for cutout effect
-				dc.SetColor(parseColor("#111214", opacity))
-				dc.DrawCircle(dotX, dotY, dotR+math.Max(2, dotR*0.28))
-				dc.Fill()
+func renderProgressBarLayerPNG(ctx *LayerRenderContext) {
+	dc, layer, vars, x, y, opacity := ctx.DC, ctx.Layer, ctx.Vars, ctx.X, ctx.Y, ctx.Opacity
 
-				// Base status color
-				dc.SetColor(parseColor(statusCol, opacity))
-				dc.DrawCircle(dotX, dotY, dotR)
-				dc.Fill()
+	valRaw := resolveLayerValue(layer, "value", layer.Value, vars)
+	maxRaw := resolveLayerValue(layer, "max_value", layer.MaxValue, vars)
+	valStr := interpolateString(valRaw, vars)
+	maxStr := interpolateString(maxRaw, vars)
+	val := parseFloat(valStr, 0)
+	maxVal := parseFloat(maxStr, 100)
+	if maxVal <= 0 {
+		maxVal = 100
+	}
+	ratio := val / maxVal
+	if ratio < 0 {
+		ratio = 0
+	}
+	if ratio > 1 {
+		ratio = 1
+	}
 
-				// Discord authentic inner badge cutouts
-				dc.SetColor(parseColor("#111214", opacity))
-				switch statusStr {
-				case "idle", "away":
-					// Top-left crescent moon bite
-					dc.DrawCircle(dotX-dotR*0.5, dotY-dotR*0.5, dotR*0.75)
-					dc.Fill()
-				case "dnd", "do_not_disturb":
-					// Horizontal bar
-					barW := dotR * 1.3
-					barH := dotR * 0.4
-					dc.DrawRoundedRectangle(dotX-barW/2, dotY-barH/2, barW, barH, barH/2)
-					dc.Fill()
-				case "offline", "invisible":
-					// Hollow center
-					dc.DrawCircle(dotX, dotY, dotR*0.5)
-					dc.Fill()
-				case "streaming":
-					// White play triangle
-					dc.SetColor(parseColor("#ffffff", opacity))
-					dc.MoveTo(dotX-dotR*0.25, dotY-dotR*0.5)
-					dc.LineTo(dotX+dotR*0.5, dotY)
-					dc.LineTo(dotX-dotR*0.25, dotY+dotR*0.5)
-					dc.ClosePath()
-					dc.Fill()
-				}
-				dc.Pop()
-			}
-		}
+	bgCol := layer.BackgroundColor
+	if bgCol == "" {
+		bgCol = "rgba(255, 255, 255, 0.15)"
+	}
+	bgCol = interpolateString(bgCol, vars)
+	col := layer.FillColor
+	if col == "" {
+		col = "#5865F2"
+	}
+	col = interpolateString(col, vars)
 
-	case LayerTypeProgressBar:
-		valRaw := resolveLayerValue(layer, "value", layer.Value, vars)
-		maxRaw := resolveLayerValue(layer, "max_value", layer.MaxValue, vars)
-		valStr := interpolateString(valRaw, vars)
-		maxStr := interpolateString(maxRaw, vars)
-		val := parseFloat(valStr, 0)
-		maxVal := parseFloat(maxStr, 100)
-		if maxVal <= 0 {
-			maxVal = 100
-		}
-		ratio := val / maxVal
-		if ratio < 0 {
-			ratio = 0
-		}
-		if ratio > 1 {
-			ratio = 1
-		}
-
-		bgCol := layer.BackgroundColor
-		if bgCol == "" {
-			bgCol = "rgba(255, 255, 255, 0.15)"
-		}
-		col := layer.FillColor
-		if col == "" {
-			col = "#5865F2"
-		}
-		col = interpolateString(col, vars)
-
-		if layer.ProgressStyle == "ring" || layer.ProgressStyle == "circle" {
-			cx := x + layer.Width/2
-			cy := y + layer.Height/2
-			thickness := math.Max(6, math.Min(layer.Width, layer.Height)*0.12)
-			radius := math.Min(layer.Width, layer.Height)/2 - thickness/2 - 2
-			if radius > 2 {
-				dc.SetLineWidth(thickness)
-				dc.SetLineCapRound()
-				dc.SetColor(parseColor(bgCol, opacity))
-				dc.DrawCircle(cx, cy, radius)
-				dc.Stroke()
-
-				if ratio > 0 {
-					dc.SetColor(parseColor(col, opacity))
-					startAngle := -math.Pi / 2
-					endAngle := startAngle + ratio*2*math.Pi
-					dc.DrawArc(cx, cy, radius, startAngle, endAngle)
-					dc.Stroke()
-				}
-			}
-		} else if layer.ProgressStyle == "segmented" {
-			segments := 10
-			segGap := 6.0
-			segW := (layer.Width - float64(segments-1)*segGap) / float64(segments)
-			if segW < 2 {
-				segW = 2
-			}
-			activeSegs := int(math.Floor(ratio*float64(segments) + 0.5))
-			segR := clampRadius(math.Min(4, layer.BorderRadius), segW, layer.Height)
-			for s := 0; s < segments; s++ {
-				sx := x + float64(s)*(segW+segGap)
-				if s < activeSegs {
-					dc.SetColor(parseColor(col, opacity))
-				} else {
-					dc.SetColor(parseColor(bgCol, opacity))
-				}
-				if segR > 0 {
-					dc.DrawRoundedRectangle(sx, y, segW, layer.Height, segR)
-				} else {
-					dc.DrawRectangle(sx, y, segW, layer.Height)
-				}
-				dc.Fill()
-			}
-		} else {
-			fillW := layer.Width * ratio
-			r := clampRadius(layer.BorderRadius, layer.Width, layer.Height)
-
-			// Draw track
+	if layer.ProgressStyle == "ring" || layer.ProgressStyle == "circle" {
+		cx := x + layer.Width/2
+		cy := y + layer.Height/2
+		thickness := math.Max(6, math.Min(layer.Width, layer.Height)*0.12)
+		radius := math.Min(layer.Width, layer.Height)/2 - thickness/2 - 2
+		if radius > 2 {
+			dc.SetLineWidth(thickness)
+			dc.SetLineCapRound()
 			dc.SetColor(parseColor(bgCol, opacity))
-			if r > 0 {
-				dc.DrawRoundedRectangle(x, y, layer.Width, layer.Height, r)
+			dc.DrawCircle(cx, cy, radius)
+			dc.Stroke()
+
+			if ratio > 0 {
+				dc.SetColor(parseColor(col, opacity))
+				startAngle := -math.Pi / 2
+				endAngle := startAngle + ratio*2*math.Pi
+				dc.DrawArc(cx, cy, radius, startAngle, endAngle)
+				dc.Stroke()
+			}
+		}
+	} else if layer.ProgressStyle == "segmented" {
+		segments := 10
+		segGap := 6.0
+		segW := (layer.Width - float64(segments-1)*segGap) / float64(segments)
+		if segW < 2 {
+			segW = 2
+		}
+		activeSegs := int(math.Floor(ratio*float64(segments) + 0.5))
+		segR := clampRadius(math.Min(4, layer.BorderRadius), segW, layer.Height)
+		for s := 0; s < segments; s++ {
+			sx := x + float64(s)*(segW+segGap)
+			if s < activeSegs {
+				dc.SetColor(parseColor(col, opacity))
 			} else {
-				dc.DrawRectangle(x, y, layer.Width, layer.Height)
+				dc.SetColor(parseColor(bgCol, opacity))
+			}
+			if segR > 0 {
+				dc.DrawRoundedRectangle(sx, y, segW, layer.Height, segR)
+			} else {
+				dc.DrawRectangle(sx, y, segW, layer.Height)
 			}
 			dc.Fill()
-
-			// Draw fill
-			if fillW > 0 {
-				fillR := clampRadius(layer.BorderRadius, fillW, layer.Height)
-				useGradient := (layer.FillType == "gradient" || layer.FillType == "linear-gradient") && layer.FillGradient != nil && len(layer.FillGradient.Stops) >= 2
-				if useGradient {
-					if pat := createLinearGradient(x, y, fillW, layer.Height, layer.FillGradient, vars, opacity); pat != nil {
-						dc.SetFillStyle(pat)
-					} else {
-						dc.SetColor(parseColor(col, opacity))
-					}
-				} else {
-					dc.SetColor(parseColor(col, opacity))
-				}
-				if fillR > 0 {
-					dc.DrawRoundedRectangle(x, y, fillW, layer.Height, fillR)
-				} else {
-					dc.DrawRectangle(x, y, fillW, layer.Height)
-				}
-				dc.Fill()
-			}
 		}
+	} else {
+		fillW := layer.Width * ratio
+		r := clampRadius(layer.BorderRadius, layer.Width, layer.Height)
 
-		if layer.ShowText {
-			pbFontSize := layer.FontSize
-			if pbFontSize <= 0 {
-				pbFontSize = 12
-			}
-			pbFontWeight := layer.FontWeight == "" || strings.EqualFold(layer.FontWeight, "bold") || layer.FontWeight == "600" || layer.FontWeight == "700" || layer.FontWeight == "800" || layer.FontWeight == "900"
-			pbFace := newFontFace(layer.FontFamily, pbFontWeight, false, pbFontSize)
-			dc.SetFontFace(pbFace)
-
-			pbTextColor := layer.TextColor
-			if pbTextColor == "" {
-				pbTextColor = "#ffffff"
-			}
-			pbTextColor = interpolateString(pbTextColor, vars)
-			dc.SetColor(parseColor(pbTextColor, opacity))
-
-			pctStr := fmt.Sprintf("%d%%", int(math.Floor(ratio*100+0.5)))
-			drawCSSSingleLine(dc, pbFace, pctStr, x+layer.Width/2, y+layer.Height/2, 0.5)
-		}
-
-	case LayerTypeBadge:
-		lblRaw := resolveLayerValue(layer, "label", layer.Label, vars)
-		label := interpolateString(lblRaw, vars)
-		badgeBg := layer.Color
-		if badgeBg == "" {
-			badgeBg = "#5865F2"
-		}
-		badgeBg = interpolateString(badgeBg, vars)
-
-		badgeColor := layer.TextColor
-		if badgeColor == "" {
-			badgeColor = "#ffffff"
-		}
-		badgeColor = interpolateString(badgeColor, vars)
-
-		badgeFontSize := layer.FontSize
-		if badgeFontSize <= 0 {
-			badgeFontSize = 12
-		}
-		isBold := layer.FontWeight == "" || strings.EqualFold(layer.FontWeight, "bold") || layer.FontWeight == "600" || layer.FontWeight == "700" || layer.FontWeight == "800" || layer.FontWeight == "900"
-		badgeFace := newFontFace(layer.FontFamily, isBold, false, badgeFontSize)
-		dc.SetFontFace(badgeFace)
-
-		r := layer.BorderRadius
-		if r <= 0 {
-			r = layer.Height / 2
-		}
-		r = clampRadius(r, layer.Width, layer.Height)
-
-		hasGrad := (layer.FillType == "gradient" || layer.FillType == "linear-gradient" || (layer.FillType == "" && layer.Gradient != nil && len(layer.Gradient.Stops) > 0)) && layer.FillType != "solid"
-		var pat gg.Pattern
-		if hasGrad {
-			pat = createLinearGradient(x, y, layer.Width, layer.Height, layer.Gradient, vars, opacity)
-		}
-		if pat != nil {
-			dc.SetFillStyle(pat)
+		// Draw track
+		dc.SetColor(parseColor(bgCol, opacity))
+		if r > 0 {
+			dc.DrawRoundedRectangle(x, y, layer.Width, layer.Height, r)
 		} else {
-			dc.SetColor(parseColor(badgeBg, opacity))
+			dc.DrawRectangle(x, y, layer.Width, layer.Height)
 		}
-		dc.DrawRoundedRectangle(x, y, layer.Width, layer.Height, r)
 		dc.Fill()
 
-		if layer.BorderWidth > 0 {
-			bc := layer.BorderColor
-			if bc == "" {
-				bc = "#ffffff"
-			}
-			dc.SetColor(parseColor(interpolateString(bc, vars), opacity))
-			dc.SetLineWidth(layer.BorderWidth)
-			dc.DrawRoundedRectangle(x, y, layer.Width, layer.Height, r)
-			dc.Stroke()
-		}
-
-		dc.SetColor(parseColor(badgeColor, opacity))
-		drawCSSSingleLine(dc, badgeFace, label, x+layer.Width/2, y+layer.Height/2, 0.5)
-
-	case LayerTypeRepeater:
-		itemsExpr := resolveLayerValue(layer, "items", layer.ItemsExpression, vars)
-		items := resolveArrayVar(itemsExpr, vars)
-		if len(items) == 0 {
-			return
-		}
-		maxItems := layer.MaxItems
-		if maxItems <= 0 {
-			maxItems = 10
-		}
-		if maxItems > 25 {
-			maxItems = 25
-		}
-		if len(items) > maxItems {
-			items = items[:maxItems]
-		}
-		gap := layer.Gap
-		if gap < 0 {
-			gap = 8
-		}
-		itemH := layer.ItemHeight
-		if itemH <= 0 {
-			itemH = 40
-		}
-		curX := x
-		curY := y
-
-		for rIdx, item := range items {
-			itemVars := make(map[string]any)
-			for k, v := range vars {
-				itemVars[k] = v
-			}
-			itemVars["index"] = rIdx + 1
-			itemVars["rank"] = rIdx + 1
-			itemVars["item"] = item
-			if itemMap, ok := item.(map[string]any); ok {
-				for mk, mv := range itemMap {
-					itemVars[mk] = mv
+		// Draw fill
+		if fillW > 0 {
+			fillR := clampRadius(layer.BorderRadius, fillW, layer.Height)
+			useGradient := (layer.FillType == "gradient" || layer.FillType == "linear-gradient") && layer.FillGradient != nil && len(layer.FillGradient.Stops) >= 2
+			if useGradient {
+				if pat := createLinearGradient(x, y, fillW, layer.Height, layer.FillGradient, vars, opacity); pat != nil {
+					dc.SetFillStyle(pat)
+				} else {
+					dc.SetColor(parseColor(col, opacity))
 				}
-			}
-
-			if layer.ItemTemplate != nil {
-				tpl := layer.ItemTemplate
-				rowBg := tpl.RowBackgroundColor
-				if rIdx%2 == 1 && tpl.AlternateRowColor != "" {
-					rowBg = tpl.AlternateRowColor
-				}
-				if rowBg != "" {
-					dc.SetColor(parseColor(rowBg, opacity))
-					dc.DrawRoundedRectangle(curX, curY, layer.Width, itemH, float64(tpl.BorderRadius))
-					dc.Fill()
-				}
-
-				innerX := curX + 12
-				centerY := curY + itemH/2
-
-				if tpl.ShowRank {
-					rCol := tpl.RankColor
-					if rCol == "" {
-						rCol = "#949ba4"
-					}
-					rankFace := newFontFace(layer.FontFamily, true, false, 12)
-					dc.SetFontFace(rankFace)
-					dc.SetColor(parseColor(rCol, opacity))
-					drawCSSSingleLine(dc, rankFace, fmt.Sprintf("#%d", rIdx+1), innerX, centerY, 0)
-					innerX += 32
-				}
-
-				if tpl.ShowAvatar {
-					avatarURL := ""
-					if tpl.AvatarField != "" {
-						avatarURL = fmt.Sprint(itemVars[tpl.AvatarField])
-					}
-					if avatarURL != "" && avatarURL != "<nil>" {
-						avImg := f.get(avatarURL)
-						if avImg != nil {
-							avSize := 28.0
-							avY := curY + (itemH-avSize)/2
-							dc.Push()
-							dc.DrawRoundedRectangle(innerX, avY, avSize, avSize, avSize/2)
-							dc.Clip()
-							sb := avImg.Bounds()
-							if sb.Dx() > 0 && sb.Dy() > 0 {
-								dc.Translate(innerX, avY)
-								dc.Scale(avSize/float64(sb.Dx()), avSize/float64(sb.Dy()))
-								dc.DrawImage(avImg, 0, 0)
-							}
-							dc.Pop()
-							dc.ResetClip()
-						}
-					}
-					innerX += 36
-				}
-
-				nameVal := ""
-				if tpl.NameField != "" {
-					nameVal = fmt.Sprint(itemVars[tpl.NameField])
-				}
-				if nameVal != "" && nameVal != "<nil>" {
-					nCol := tpl.NameColor
-					if nCol == "" {
-						nCol = "#ffffff"
-					}
-					nameFace := newFontFace(layer.FontFamily, true, false, 12)
-					dc.SetFontFace(nameFace)
-					dc.SetColor(parseColor(nCol, opacity))
-					drawCSSSingleLine(dc, nameFace, nameVal, innerX, centerY, 0)
-				}
-
-				scoreVal := ""
-				if tpl.ScoreField != "" {
-					scoreVal = fmt.Sprint(itemVars[tpl.ScoreField])
-				}
-				if scoreVal != "" && scoreVal != "<nil>" {
-					sCol := tpl.ScoreColor
-					if sCol == "" {
-						sCol = "#5865F2"
-					}
-					scoreFace := newFontFace(layer.FontFamily, true, false, 12)
-					dc.SetFontFace(scoreFace)
-					dc.SetColor(parseColor(sCol, opacity))
-					drawCSSSingleLine(dc, scoreFace, scoreVal, curX+layer.Width-12, centerY, 1.0)
-				}
-			}
-
-			if layer.Direction == "horizontal" {
-				curX += layer.Width + gap
 			} else {
-				curY += itemH + gap
+				dc.SetColor(parseColor(col, opacity))
 			}
+			if fillR > 0 {
+				dc.DrawRoundedRectangle(x, y, fillW, layer.Height, fillR)
+			} else {
+				dc.DrawRectangle(x, y, fillW, layer.Height)
+			}
+			dc.Fill()
+		}
+	}
+
+	if layer.ShowText {
+		pbFontSize := layer.FontSize
+		if pbFontSize <= 0 {
+			pbFontSize = 12
+		}
+		pbFontWeight := layer.FontWeight == "" || strings.EqualFold(layer.FontWeight, "bold") || layer.FontWeight == "600" || layer.FontWeight == "700" || layer.FontWeight == "800" || layer.FontWeight == "900"
+		pbFace := newFontFace(layer.FontFamily, pbFontWeight, false, pbFontSize)
+		dc.SetFontFace(pbFace)
+
+		pbTextColor := layer.TextColor
+		if pbTextColor == "" {
+			pbTextColor = "#ffffff"
+		}
+		pbTextColor = interpolateString(pbTextColor, vars)
+		dc.SetColor(parseColor(pbTextColor, opacity))
+
+		pctStr := fmt.Sprintf("%d%%", int(math.Floor(ratio*100+0.5)))
+		drawCSSSingleLine(dc, pbFace, pctStr, x+layer.Width/2, y+layer.Height/2, 0.5)
+	}
+}
+
+func renderBadgeLayerPNG(ctx *LayerRenderContext) {
+	dc, layer, vars, x, y, opacity := ctx.DC, ctx.Layer, ctx.Vars, ctx.X, ctx.Y, ctx.Opacity
+
+	lblRaw := resolveLayerValue(layer, "label", layer.Label, vars)
+	label := interpolateString(lblRaw, vars)
+	badgeBg := layer.Color
+	if badgeBg == "" {
+		badgeBg = "#5865F2"
+	}
+	badgeBg = interpolateString(badgeBg, vars)
+
+	badgeColor := layer.TextColor
+	if badgeColor == "" {
+		badgeColor = "#ffffff"
+	}
+	badgeColor = interpolateString(badgeColor, vars)
+
+	badgeFontSize := layer.FontSize
+	if badgeFontSize <= 0 {
+		badgeFontSize = 12
+	}
+	isBold := layer.FontWeight == "" || strings.EqualFold(layer.FontWeight, "bold") || layer.FontWeight == "600" || layer.FontWeight == "700" || layer.FontWeight == "800" || layer.FontWeight == "900"
+	badgeFace := newFontFace(layer.FontFamily, isBold, false, badgeFontSize)
+	dc.SetFontFace(badgeFace)
+
+	r := layer.BorderRadius
+	if r <= 0 {
+		r = layer.Height / 2
+	}
+	r = clampRadius(r, layer.Width, layer.Height)
+
+	hasGrad := (layer.FillType == "gradient" || layer.FillType == "linear-gradient" || (layer.FillType == "" && layer.Gradient != nil && len(layer.Gradient.Stops) > 0)) && layer.FillType != "solid"
+	var pat gg.Pattern
+	if hasGrad {
+		pat = createLinearGradient(x, y, layer.Width, layer.Height, layer.Gradient, vars, opacity)
+	}
+	if pat != nil {
+		dc.SetFillStyle(pat)
+	} else {
+		dc.SetColor(parseColor(badgeBg, opacity))
+	}
+	dc.DrawRoundedRectangle(x, y, layer.Width, layer.Height, r)
+	dc.Fill()
+
+	if layer.BorderWidth > 0 {
+		bc := layer.BorderColor
+		if bc == "" {
+			bc = "#ffffff"
+		}
+		bw := layer.BorderWidth
+		half := bw / 2.0
+		dc.SetColor(parseColor(interpolateString(bc, vars), opacity))
+		dc.SetLineWidth(bw)
+		dc.DrawRoundedRectangle(x+half, y+half, math.Max(0, layer.Width-bw), math.Max(0, layer.Height-bw), math.Max(0, r-half))
+		dc.Stroke()
+	}
+
+	dc.SetColor(parseColor(badgeColor, opacity))
+	drawCSSSingleLine(dc, badgeFace, label, x+layer.Width/2, y+layer.Height/2, 0.5)
+}
+
+func renderRepeaterLayerPNG(ctx *LayerRenderContext) {
+	f, dc, layer, vars, x, y, opacity := ctx.Fetcher, ctx.DC, ctx.Layer, ctx.Vars, ctx.X, ctx.Y, ctx.Opacity
+
+	itemsExpr := resolveLayerValue(layer, "items", layer.ItemsExpression, vars)
+	items := resolveArrayVar(itemsExpr, vars)
+	if len(items) == 0 {
+		return
+	}
+	maxItems := layer.MaxItems
+	if maxItems <= 0 {
+		maxItems = 10
+	}
+	if maxItems > 25 {
+		maxItems = 25
+	}
+	if len(items) > maxItems {
+		items = items[:maxItems]
+	}
+	gap := layer.Gap
+	if gap < 0 {
+		gap = 8
+	}
+	itemH := layer.ItemHeight
+	if itemH <= 0 {
+		itemH = 40
+	}
+	curX := x
+	curY := y
+
+	for rIdx, item := range items {
+		itemVars := make(map[string]any)
+		for k, v := range vars {
+			itemVars[k] = v
+		}
+		itemVars["index"] = rIdx + 1
+		itemVars["rank"] = rIdx + 1
+		itemVars["item"] = item
+		if itemMap, ok := item.(map[string]any); ok {
+			for mk, mv := range itemMap {
+				itemVars[mk] = mv
+			}
+		}
+
+		if layer.ItemTemplate != nil {
+			tpl := layer.ItemTemplate
+			rowBg := tpl.RowBackgroundColor
+			if rIdx%2 == 1 && tpl.AlternateRowColor != "" {
+				rowBg = tpl.AlternateRowColor
+			}
+			rowBg = interpolateString(rowBg, itemVars)
+			if rowBg != "" {
+				dc.SetColor(parseColor(rowBg, opacity))
+				dc.DrawRoundedRectangle(curX, curY, layer.Width, itemH, float64(tpl.BorderRadius))
+				dc.Fill()
+			}
+
+			innerX := curX + 12
+			centerY := curY + itemH/2
+
+			if tpl.ShowRank {
+				rCol := tpl.RankColor
+				if rCol == "" {
+					rCol = "#949ba4"
+				}
+				rCol = interpolateString(rCol, itemVars)
+				rankFace := newFontFace(layer.FontFamily, true, false, 12)
+				dc.SetFontFace(rankFace)
+				dc.SetColor(parseColor(rCol, opacity))
+				drawCSSSingleLine(dc, rankFace, fmt.Sprintf("#%d", rIdx+1), innerX, centerY, 0)
+				innerX += 32
+			}
+
+			if tpl.ShowAvatar {
+				avatarURL := ""
+				if tpl.AvatarField != "" {
+					avatarURL = fmt.Sprint(itemVars[tpl.AvatarField])
+				}
+				if avatarURL != "" && avatarURL != "<nil>" {
+					avImg := f.get(avatarURL)
+					if avImg != nil {
+						avSize := 28.0
+						avY := curY + (itemH-avSize)/2
+						dc.Push()
+						dc.DrawRoundedRectangle(innerX, avY, avSize, avSize, avSize/2)
+						dc.Clip()
+						sb := avImg.Bounds()
+						if sb.Dx() > 0 && sb.Dy() > 0 {
+							dc.Translate(innerX, avY)
+							dc.Scale(avSize/float64(sb.Dx()), avSize/float64(sb.Dy()))
+							dc.DrawImage(avImg, 0, 0)
+						}
+						dc.Pop()
+						dc.ResetClip()
+					}
+				}
+				innerX += 36
+			}
+
+			nameVal := ""
+			if tpl.NameField != "" {
+				nameVal = fmt.Sprint(itemVars[tpl.NameField])
+			}
+			if nameVal != "" && nameVal != "<nil>" {
+				nCol := tpl.NameColor
+				if nCol == "" {
+					nCol = "#ffffff"
+				}
+				nCol = interpolateString(nCol, itemVars)
+				nameFace := newFontFace(layer.FontFamily, true, false, 12)
+				dc.SetFontFace(nameFace)
+				dc.SetColor(parseColor(nCol, opacity))
+				drawCSSSingleLine(dc, nameFace, nameVal, innerX, centerY, 0)
+			}
+
+			scoreVal := ""
+			if tpl.ScoreField != "" {
+				scoreVal = fmt.Sprint(itemVars[tpl.ScoreField])
+			}
+			if scoreVal != "" && scoreVal != "<nil>" {
+				sCol := tpl.ScoreColor
+				if sCol == "" {
+					sCol = "#5865F2"
+				}
+				sCol = interpolateString(sCol, itemVars)
+				scoreFace := newFontFace(layer.FontFamily, true, false, 12)
+				dc.SetFontFace(scoreFace)
+				dc.SetColor(parseColor(sCol, opacity))
+				drawCSSSingleLine(dc, scoreFace, scoreVal, curX+layer.Width-12, centerY, 1.0)
+			}
+		}
+
+		if layer.Direction == "horizontal" {
+			curX += layer.Width + gap
+		} else {
+			curY += itemH + gap
 		}
 	}
 }
@@ -1649,6 +1664,10 @@ func (f *imageFetcher) get(uri string) image.Image {
 }
 
 func (f *imageFetcher) load(uri string) image.Image {
+	if img := loadBundledAsset(uri); img != nil {
+		return img
+	}
+
 	if strings.HasPrefix(uri, "data:image/") {
 		commaIdx := strings.Index(uri, ",")
 		if commaIdx == -1 || commaIdx+1+base64.StdEncoding.EncodedLen(maxImageDownloadBytes) < len(uri) {

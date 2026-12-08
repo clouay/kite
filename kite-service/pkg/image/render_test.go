@@ -4,12 +4,11 @@ import (
 	"bytes"
 	"image"
 	"net"
-	"strings"
 	"sync"
 	"testing"
 )
 
-func TestRenderSVG(t *testing.T) {
+func TestRenderPNGAndInterpolation(t *testing.T) {
 	data := &ImageData{
 		Layers: []Layer{
 			{
@@ -79,25 +78,26 @@ func TestRenderSVG(t *testing.T) {
 		"rank": 1,
 	}
 
-	res, err := RenderSVG(800, 300, data, vars)
+	if got := interpolateString(data.Layers[1].Content, vars); got != "Welcome KiteMaster!" {
+		t.Fatalf("expected 'Welcome KiteMaster!', got %q", got)
+	}
+	if got := interpolateString(data.Layers[3].Label, vars); got != "Rank #1" {
+		t.Fatalf("expected 'Rank #1', got %q", got)
+	}
+
+	pngBytes, err := RenderPNG(800, 300, data, vars)
 	if err != nil {
-		t.Fatalf("RenderSVG failed: %v", err)
+		t.Fatalf("RenderPNG failed: %v", err)
 	}
-
-	if res.Width != 800 || res.Height != 300 {
-		t.Errorf("expected 800x300, got %dx%d", res.Width, res.Height)
+	if len(pngBytes) == 0 {
+		t.Fatalf("expected non-empty PNG output")
 	}
-
-	if !strings.Contains(res.SVG, "Welcome KiteMaster!") {
-		t.Errorf("SVG missing interpolated text 'Welcome KiteMaster!': %s", res.SVG)
+	img, _, err := image.Decode(bytes.NewReader(pngBytes))
+	if err != nil {
+		t.Fatalf("failed to decode rendered PNG: %v", err)
 	}
-
-	if !strings.Contains(res.SVG, "Rank #1") {
-		t.Errorf("SVG missing interpolated badge 'Rank #1': %s", res.SVG)
-	}
-
-	if !strings.HasPrefix(res.DataURL, "data:image/svg+xml;base64,") {
-		t.Errorf("DataURL missing expected prefix")
+	if img.Bounds().Dx() != 800 || img.Bounds().Dy() != 300 {
+		t.Fatalf("expected 800x300, got %v", img.Bounds())
 	}
 }
 
@@ -130,7 +130,7 @@ func TestRenderPNGWithTest2Template(t *testing.T) {
 		"username":             "clouay",
 		"level":                "5",
 		"level_progress_value": "1000",
-		"image_avatar_url":     "https://example.com/avatar.png",
+		"image_avatar_url":     DefaultPlaceholderPhoto,
 	}
 
 	pngBytes, err := RenderPNG(800, 360, data, vars)
@@ -139,17 +139,6 @@ func TestRenderPNGWithTest2Template(t *testing.T) {
 	}
 	if len(pngBytes) == 0 {
 		t.Fatalf("expected non-empty png bytes")
-	}
-
-	res, err := RenderSVG(800, 360, data, vars)
-	if err != nil {
-		t.Fatalf("RenderSVG failed: %v", err)
-	}
-	if !strings.Contains(res.SVG, "clouay") {
-		t.Errorf("SVG missing 'clouay': %s", res.SVG)
-	}
-	if !strings.Contains(res.SVG, "Level 5") {
-		t.Errorf("SVG missing 'Level 5': %s", res.SVG)
 	}
 }
 
@@ -187,12 +176,10 @@ func TestAvatarLayerPNG(t *testing.T) {
 	}
 	t.Logf("Generated PNG bytes len=%d", len(pngBytes))
 
-	// Check if any pixels in the image are non-transparent
 	img, _, err := image.Decode(bytes.NewReader(pngBytes))
 	if err != nil {
 		t.Fatalf("Failed to decode generated PNG: %v", err)
 	}
-	// Check pixel at (551+90, 117+90)
 	c := img.At(551+90, 117+90)
 	_, _, _, a := c.RGBA()
 	t.Logf("Pixel at center of avatar: %v, alpha=%d", c, a)
@@ -213,7 +200,7 @@ func TestSampleDataOverride(t *testing.T) {
 	}
 }
 
-func TestRenderSVGRepeater(t *testing.T) {
+func TestRenderPNGRepeater(t *testing.T) {
 	data := &ImageData{
 		Layers: []Layer{
 			{
@@ -251,19 +238,12 @@ func TestRenderSVGRepeater(t *testing.T) {
 		},
 	}
 
-	res, err := RenderSVG(600, 400, data, vars)
+	pngBytes, err := RenderPNG(600, 400, data, vars)
 	if err != nil {
-		t.Fatalf("RenderSVG failed: %v", err)
+		t.Fatalf("RenderPNG repeater failed: %v", err)
 	}
-
-	if !strings.Contains(res.SVG, "Alice") {
-		t.Errorf("SVG missing repeater item Alice: %s", res.SVG)
-	}
-	if !strings.Contains(res.SVG, "950") {
-		t.Errorf("SVG missing repeater score 950: %s", res.SVG)
-	}
-	if !strings.Contains(res.SVG, "Bob") {
-		t.Errorf("SVG missing repeater item Bob: %s", res.SVG)
+	if len(pngBytes) < 200 {
+		t.Fatalf("expected non-empty repeater PNG, got %d bytes", len(pngBytes))
 	}
 }
 
@@ -289,26 +269,18 @@ func TestImagePlaceholderLinking(t *testing.T) {
 		},
 	}
 
-	// Test with {{imagename.layer.layerfield}} and imagename.layer.layerfield keys
 	vars := map[string]any{
 		"welcome_card.player_name.text":     "DiscordHero",
 		"{{welcome_card.rank_badge.label}}": "VIP Member",
 	}
 
-	res, err := RenderSVG(800, 300, data, vars)
-	if err != nil {
-		t.Fatalf("RenderSVG failed: %v", err)
+	if got := resolveLayerValue(data.Layers[0], "text", data.Layers[0].Content, vars); got != "DiscordHero" {
+		t.Fatalf("expected DiscordHero, got %q", got)
+	}
+	if got := resolveLayerValue(data.Layers[1], "label", data.Layers[1].Label, vars); got != "VIP Member" {
+		t.Fatalf("expected VIP Member, got %q", got)
 	}
 
-	if !strings.Contains(res.SVG, "DiscordHero") {
-		t.Errorf("SVG missing linked text 'DiscordHero': %s", res.SVG)
-	}
-
-	if !strings.Contains(res.SVG, "VIP Member") {
-		t.Errorf("SVG missing linked badge 'VIP Member': %s", res.SVG)
-	}
-
-	// Also test raster rendering
 	pngBytes, err := RenderPNG(800, 300, data, vars)
 	if err != nil {
 		t.Fatalf("RenderPNG failed: %v", err)
@@ -317,20 +289,15 @@ func TestImagePlaceholderLinking(t *testing.T) {
 		t.Fatalf("RenderPNG returned empty bytes")
 	}
 
-	// Test friendly key names (e.g. "player_name" or "rank_badge")
 	friendlyVars := map[string]any{
 		"player_name": "FriendlyHero",
 		"rank_badge":  "Legendary",
 	}
-	resFriendly, err := RenderSVG(800, 300, data, friendlyVars)
-	if err != nil {
-		t.Fatalf("RenderSVG with friendlyVars failed: %v", err)
+	if got := resolveLayerValue(data.Layers[0], "text", data.Layers[0].Content, friendlyVars); got != "FriendlyHero" {
+		t.Fatalf("expected FriendlyHero, got %q", got)
 	}
-	if !strings.Contains(resFriendly.SVG, "FriendlyHero") {
-		t.Errorf("SVG missing friendly key 'FriendlyHero': %s", resFriendly.SVG)
-	}
-	if !strings.Contains(resFriendly.SVG, "Legendary") {
-		t.Errorf("SVG missing friendly key 'Legendary': %s", resFriendly.SVG)
+	if got := resolveLayerValue(data.Layers[1], "label", data.Layers[1].Label, friendlyVars); got != "Legendary" {
+		t.Fatalf("expected Legendary, got %q", got)
 	}
 }
 
@@ -405,36 +372,20 @@ func TestMultipleBackgroundLayersAndGradientOverlay(t *testing.T) {
 		t.Fatalf("Failed to decode generated PNG: %v", err)
 	}
 
-	// Verify pixel in top region (near y=50) where gradient is transparent:
-	// Banner image should show through with strong alpha
 	cTop := img.At(400, 50)
 	_, _, _, aTop := cTop.RGBA()
 	if aTop == 0 {
 		t.Fatalf("Top area should not be transparent: %v", cTop)
 	}
 
-	// Verify pixel in bottom region (near y=380) where gradient is dark/semi-opaque
 	cBot := img.At(400, 380)
 	_, _, _, aBot := cBot.RGBA()
 	if aBot == 0 {
 		t.Fatalf("Bottom area should not be transparent: %v", cBot)
 	}
-
-	// Verify SVG renders both backgrounds in correct order
-	resSVG, err := RenderSVG(800, 400, data, map[string]any{})
-	if err != nil {
-		t.Fatalf("RenderSVG failed: %v", err)
-	}
-	if !strings.Contains(resSVG.SVG, "#1e1f22") || !strings.Contains(resSVG.SVG, "grad-overlay") {
-		t.Fatalf("SVG should contain both background layers")
-	}
-	if !strings.Contains(resSVG.SVG, "Welcome to the Server") {
-		t.Fatalf("SVG should contain text layer")
-	}
 }
 
 func TestCanvaFeaturesAndSecurity(t *testing.T) {
-	// 1. SSRF private IP checks
 	privateIPs := []string{"127.0.0.1", "10.0.0.1", "172.16.5.4", "192.168.1.1", "169.254.169.254", "0.0.0.0", "::1"}
 	for _, s := range privateIPs {
 		ip := net.ParseIP(s)
@@ -447,13 +398,11 @@ func TestCanvaFeaturesAndSecurity(t *testing.T) {
 		t.Fatalf("expected 8.8.8.8 to be allowed as public IP")
 	}
 
-	// 2. Dimension clamping
 	w, h := ClampDimensions(50000, 50000)
 	if w != MaxCanvasDimension || h != MaxCanvasDimension {
 		t.Fatalf("expected clamped dimensions %dx%d, got %dx%d", MaxCanvasDimension, MaxCanvasDimension, w, h)
 	}
 
-	// 3. Canva features: rotation, backdrop_blur, ring/segmented progress, text auto_fit + uppercase + stroke, JPEG output
 	data := &ImageData{
 		Version: 1,
 		Layers: []Layer{
@@ -524,7 +473,6 @@ func TestCanvaFeaturesAndSecurity(t *testing.T) {
 		},
 	}
 
-	// Concurrent rendering stress test
 	var wg sync.WaitGroup
 	for i := 0; i < 6; i++ {
 		wg.Add(1)

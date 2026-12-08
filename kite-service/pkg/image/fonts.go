@@ -1,6 +1,7 @@
 package image
 
 import (
+	"embed"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -15,6 +16,9 @@ import (
 	"golang.org/x/image/font/gofont/gomonobold"
 	"golang.org/x/image/font/gofont/goregular"
 )
+
+//go:embed fonts/*.ttf
+var embeddedFonts embed.FS
 
 var (
 	fontOnce       sync.Once
@@ -33,6 +37,22 @@ var (
 	fallbackFontsBold    []*truetype.Font
 )
 
+// tryLoadEmbeddedFont reads and parses a TTF font from the embedded fonts FS.
+func tryLoadEmbeddedFont(filename string) *truetype.Font {
+	if filename == "" {
+		return nil
+	}
+	data, err := embeddedFonts.ReadFile("fonts/" + filename)
+	if err != nil || len(data) == 0 {
+		return nil
+	}
+	f, err := truetype.Parse(data)
+	if err != nil {
+		return nil
+	}
+	return f
+}
+
 // tryLoadTTFFiles attempts to read and parse the first available TTF font from a slice of paths.
 func tryLoadTTFFiles(paths []string) *truetype.Font {
 	for _, p := range paths {
@@ -49,25 +69,30 @@ func tryLoadTTFFiles(paths []string) *truetype.Font {
 	return nil
 }
 
-// getFontSearchDirs returns the candidate directories for finding bundled and system font files.
+// getFontSearchDirs returns optional external directories for finding additional/system font files.
 func getFontSearchDirs() []string {
-	return []string{
+	var dirs []string
+	if customDir := strings.TrimSpace(os.Getenv("KITE_FONTS_DIR")); customDir != "" {
+		dirs = append(dirs, customDir)
+	}
+	dirs = append(dirs,
 		filepath.Join("pkg", "image", "fonts"),
 		filepath.Join("..", "kite-service", "pkg", "image", "fonts"),
 		filepath.Join("fonts"),
 		`C:\Windows\Fonts`,
 		`/usr/share/fonts/truetype`,
 		`/usr/share/fonts/truetype/dejavu`,
-	}
+		`/usr/share/fonts/opentype/noto`,
+		`/usr/share/fonts/truetype/noto`,
+	)
+	return dirs
 }
 
-// getFontCandidates generates prioritized file path candidates for a given font base name and weight.
+// getFontCandidates generates prioritized external file path candidates for a given font base name and weight.
 func getFontCandidates(fontBaseName string, bold bool) []string {
-	var weightName string
+	weightName := "400"
 	if bold {
 		weightName = "700"
-	} else {
-		weightName = "400"
 	}
 	primary := fmt.Sprintf("%s-%s.ttf", fontBaseName, weightName)
 	fallback := fmt.Sprintf("%s-400.ttf", fontBaseName)
@@ -84,19 +109,43 @@ func getFontCandidates(fontBaseName string, bold bool) []string {
 	return res
 }
 
+// loadFontByBase loads from embedded fonts first, then optional external directories.
+func loadFontByBase(fontBaseName string, bold bool, extraPaths ...string) *truetype.Font {
+	var embeddedNames []string
+	if bold {
+		embeddedNames = append(embeddedNames,
+			fmt.Sprintf("%s-700.ttf", fontBaseName),
+			fmt.Sprintf("%s-600.ttf", fontBaseName),
+			fmt.Sprintf("%s-400.ttf", fontBaseName),
+			fmt.Sprintf("%s.ttf", fontBaseName),
+		)
+	} else {
+		embeddedNames = append(embeddedNames,
+			fmt.Sprintf("%s-400.ttf", fontBaseName),
+			fmt.Sprintf("%s-500.ttf", fontBaseName),
+			fmt.Sprintf("%s.ttf", fontBaseName),
+		)
+	}
+	for _, name := range embeddedNames {
+		if f := tryLoadEmbeddedFont(name); f != nil {
+			return f
+		}
+	}
+	candidates := append(getFontCandidates(fontBaseName, bold), extraPaths...)
+	return tryLoadTTFFiles(candidates)
+}
+
 // initFonts performs one-time initialization of core fallback fonts and built-in fonts.
 func initFonts() {
 	fontOnce.Do(func() {
 		var err error
-		fontRegular = tryLoadTTFFiles([]string{
-			filepath.Join("pkg", "image", "fonts", "Inter-400.ttf"),
-			filepath.Join("..", "kite-service", "pkg", "image", "fonts", "Inter-400.ttf"),
+		fontRegular = loadFontByBase("Inter", false,
 			filepath.Join("..", "kite-web", "src", "lib", "og", "Inter-Regular.ttf"),
 			filepath.Join("kite-web", "src", "lib", "og", "Inter-Regular.ttf"),
 			`/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf`,
 			`C:\Windows\Fonts\segoeui.ttf`,
 			`C:\Windows\Fonts\arial.ttf`,
-		})
+		)
 		if fontRegular == nil {
 			fontRegular, err = truetype.Parse(goregular.TTF)
 			if err != nil {
@@ -104,15 +153,13 @@ func initFonts() {
 			}
 		}
 
-		fontBold = tryLoadTTFFiles([]string{
-			filepath.Join("pkg", "image", "fonts", "Inter-700.ttf"),
-			filepath.Join("..", "kite-service", "pkg", "image", "fonts", "Inter-700.ttf"),
+		fontBold = loadFontByBase("Inter", true,
 			filepath.Join("..", "kite-web", "src", "lib", "og", "Inter-Bold.ttf"),
 			filepath.Join("kite-web", "src", "lib", "og", "Inter-Bold.ttf"),
 			`/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf`,
 			`C:\Windows\Fonts\segoeuib.ttf`,
 			`C:\Windows\Fonts\arialbd.ttf`,
-		})
+		)
 		if fontBold == nil {
 			fontBold, err = truetype.Parse(gobold.TTF)
 			if err != nil {
@@ -129,19 +176,20 @@ func initFonts() {
 	})
 }
 
-// loadGlobalFallbackFonts initializes the universal multi-language and symbol fallback fonts chain.
+// loadGlobalFallbackFonts initializes the embedded open-source script/symbol/emoji fallbacks
+// plus optional external/system CJK fallbacks when installed on the host.
 func loadGlobalFallbackFonts() {
 	fallbackFontNames := []struct {
 		name       string
 		allowBold  bool
 		extraPaths []string
 	}{
-		// CJK (Japanese, Chinese, Korean, CJK Radicals & Numerals like 〢)
+		// Optional external/system CJK fallbacks (when KITE_FONTS_DIR or OS fonts provide them)
 		{name: "NotoSansJP", allowBold: true},
 		{name: "NotoSansSC", allowBold: false},
 		{name: "NotoSansKR", allowBold: false},
 
-		// Indic & Aesthetic Profile Scripts (Bengali for ৎ, Oriya for ୨୧, Gurmukhi for ੭, Telugu for ੀ, etc.)
+		// Embedded Indic & Regional Scripts
 		{name: "NotoSansBengali", allowBold: false},
 		{name: "NotoSansDevanagari", allowBold: false},
 		{name: "NotoSansOriya", allowBold: false},
@@ -154,46 +202,24 @@ func loadGlobalFallbackFonts() {
 			extraPaths: []string{`C:\Windows\Fonts\sylfaen.ttf`},
 		},
 
-		// Middle Eastern & Southeast Asian Scripts
+		// Embedded Middle Eastern & Southeast Asian Scripts
 		{name: "NotoSansArabic", allowBold: false},
 		{name: "NotoSansHebrew", allowBold: false},
 		{name: "NotoSansThai", allowBold: false},
 
-		// Comprehensive Symbols, Math & Shapes (Dingbats, Stars ★, Hearts ♡♥, Runes, Music ♪)
+		// Embedded Symbols, Math & Monochrome Emoji
 		{name: "NotoSansSymbols", allowBold: false},
 		{name: "NotoSansSymbols2", allowBold: false},
 		{name: "NotoSansMath", allowBold: false},
-		{
-			name:       "SegoeUISymbol",
-			allowBold:  false,
-			extraPaths: []string{`C:\Windows\Fonts\seguisym.ttf`},
-		},
-		{
-			name:       "SegoeUIHistoric",
-			allowBold:  false,
-			extraPaths: []string{`C:\Windows\Fonts\seguihis.ttf`},
-		},
-
-		// Emoji Coverage (💉, 🔥, ✨, 🎀, 💖, 🍓, 🌸, 🎂, etc.)
-		{
-			name:       "SegoeUIEmoji",
-			allowBold:  false,
-			extraPaths: []string{`C:\Windows\Fonts\seguiemj.ttf`},
-		},
 		{name: "NotoEmoji", allowBold: false},
 
-		// Universal 100% Unicode BMP Fallback (covers all 65,536 Plane 0 codepoints)
-		{name: "Unifont", allowBold: false},
-
-		// System Fallbacks
+		// Optional external/OS system fallbacks
 		{
-			name:      "ArialUnicode",
+			name:      "SystemFallback",
 			allowBold: false,
 			extraPaths: []string{
-				`C:\Windows\Fonts\arialuni.ttf`,
-				`C:\Windows\Fonts\seguihis.ttf`,
-				`C:\Windows\Fonts\segoeui.ttf`,
 				`/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf`,
+				`C:\Windows\Fonts\segoeui.ttf`,
 			},
 		},
 	}
@@ -205,12 +231,10 @@ func loadGlobalFallbackFonts() {
 	fallbackFontsBold = nil
 
 	for _, spec := range fallbackFontNames {
-		regCandidates := append(getFontCandidates(spec.name, false), spec.extraPaths...)
-		if f := tryLoadTTFFiles(regCandidates); f != nil {
+		if f := loadFontByBase(spec.name, false, spec.extraPaths...); f != nil {
 			fallbackFontsRegular = append(fallbackFontsRegular, f)
 			if spec.allowBold {
-				boldCandidates := append(getFontCandidates(spec.name, true), spec.extraPaths...)
-				if fb := tryLoadTTFFiles(boldCandidates); fb != nil {
+				if fb := loadFontByBase(spec.name, true, spec.extraPaths...); fb != nil {
 					fallbackFontsBold = append(fallbackFontsBold, fb)
 				} else {
 					fallbackFontsBold = append(fallbackFontsBold, f)
@@ -235,74 +259,70 @@ func loadFont(family string, bold bool, italic bool) *truetype.Font {
 		return cached
 	}
 
-	var candidates []string
+	var foundFont *truetype.Font
 	switch {
 	case strings.Contains(famLower, "bebas"):
-		candidates = append(getFontCandidates("BebasNeue", bold),
-			`/usr/share/fonts/truetype/msttcorefonts/Impact.ttf`,
-			`C:\Windows\Fonts\impact.ttf`)
+		foundFont = loadFontByBase("BebasNeue", bold)
 	case strings.Contains(famLower, "impact"):
-		candidates = append(getFontCandidates("Impact", false),
-			`C:\Windows\Fonts\impact.ttf`,
-			`/usr/share/fonts/truetype/msttcorefonts/Impact.ttf`)
+		// Proprietary Impact-400.ttf removed; fall back cleanly to condensed display fonts
+		foundFont = loadFontByBase("Oswald", true)
+		if foundFont == nil {
+			foundFont = loadFontByBase("BebasNeue", false)
+		}
 	case strings.Contains(famLower, "press start"):
-		candidates = getFontCandidates("PressStart2P", false)
+		foundFont = loadFontByBase("PressStart2P", false)
 	case strings.Contains(famLower, "orbitron"):
-		candidates = getFontCandidates("Orbitron", bold)
+		foundFont = loadFontByBase("Orbitron", bold)
 	case strings.Contains(famLower, "comic"):
-		candidates = append(getFontCandidates("ComicNeue", bold),
-			`C:\Windows\Fonts\comicbd.ttf`, `C:\Windows\Fonts\comic.ttf`)
+		foundFont = loadFontByBase("ComicNeue", bold, `C:\Windows\Fonts\comicbd.ttf`, `C:\Windows\Fonts\comic.ttf`)
 	case strings.Contains(famLower, "playfair"):
-		candidates = append(getFontCandidates("PlayfairDisplay", bold),
-			`C:\Windows\Fonts\timesbd.ttf`, `C:\Windows\Fonts\times.ttf`)
+		foundFont = loadFontByBase("PlayfairDisplay", bold, `C:\Windows\Fonts\timesbd.ttf`, `C:\Windows\Fonts\times.ttf`)
 	case strings.Contains(famLower, "merriweather"):
-		candidates = append(getFontCandidates("Merriweather", bold),
+		foundFont = loadFontByBase("Merriweather", bold,
 			`/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf`,
 			`C:\Windows\Fonts\timesbd.ttf`, `C:\Windows\Fonts\times.ttf`)
 	case strings.Contains(famLower, "fira"):
-		candidates = append(getFontCandidates("FiraCode", bold),
-			`C:\Windows\Fonts\consolab.ttf`, `C:\Windows\Fonts\consola.ttf`)
+		foundFont = loadFontByBase("FiraCode", bold, `C:\Windows\Fonts\consolab.ttf`, `C:\Windows\Fonts\consola.ttf`)
 	case strings.Contains(famLower, "jetbrains"):
-		candidates = append(getFontCandidates("JetBrainsMono", bold),
-			`C:\Windows\Fonts\consolab.ttf`, `C:\Windows\Fonts\consola.ttf`)
+		foundFont = loadFontByBase("JetBrainsMono", bold, `C:\Windows\Fonts\consolab.ttf`, `C:\Windows\Fonts\consola.ttf`)
 	case strings.Contains(famLower, "oswald"):
-		candidates = getFontCandidates("Oswald", bold)
+		foundFont = loadFontByBase("Oswald", bold)
 	case strings.Contains(famLower, "montserrat"):
-		candidates = getFontCandidates("Montserrat", bold)
+		foundFont = loadFontByBase("Montserrat", bold)
 	case strings.Contains(famLower, "poppins"):
-		candidates = getFontCandidates("Poppins", bold)
+		foundFont = loadFontByBase("Poppins", bold)
 	case strings.Contains(famLower, "roboto"):
-		candidates = append(getFontCandidates("Roboto", bold),
-			`C:\Windows\Fonts\arialbd.ttf`, `C:\Windows\Fonts\arial.ttf`)
+		foundFont = loadFontByBase("Roboto", bold, `C:\Windows\Fonts\arialbd.ttf`, `C:\Windows\Fonts\arial.ttf`)
 	case strings.Contains(famLower, "serif") || strings.Contains(famLower, "times"):
 		if bold {
-			candidates = append(getFontCandidates("Merriweather", true),
+			foundFont = loadFontByBase("Merriweather", true,
 				`/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf`,
 				`C:\Windows\Fonts\timesbd.ttf`, `C:\Windows\Fonts\times.ttf`)
 		} else {
-			candidates = append(getFontCandidates("Merriweather", false),
+			foundFont = loadFontByBase("Merriweather", false,
 				`/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf`,
 				`C:\Windows\Fonts\times.ttf`)
 		}
 	case strings.Contains(famLower, "mono") || strings.Contains(famLower, "consolas") || strings.Contains(famLower, "courier"):
 		if bold {
-			candidates = append(getFontCandidates("JetBrainsMono", true),
-				getFontCandidates("FiraCode", true)...)
-			candidates = append(candidates,
-				`/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf`,
-				`C:\Windows\Fonts\consolab.ttf`)
+			foundFont = loadFontByBase("JetBrainsMono", true)
+			if foundFont == nil {
+				foundFont = loadFontByBase("FiraCode", true,
+					`/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf`,
+					`C:\Windows\Fonts\consolab.ttf`)
+			}
 		} else {
-			candidates = append(getFontCandidates("JetBrainsMono", false),
-				getFontCandidates("FiraCode", false)...)
-			candidates = append(candidates,
-				`/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf`,
-				`C:\Windows\Fonts\consola.ttf`)
+			foundFont = loadFontByBase("JetBrainsMono", false)
+			if foundFont == nil {
+				foundFont = loadFontByBase("FiraCode", false,
+					`/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf`,
+					`C:\Windows\Fonts\consola.ttf`)
+			}
 		}
 	default:
 		// Default / Inter / sans-serif
-		candidates = getFontCandidates("Inter", bold)
 		if bold {
-			candidates = append(candidates,
+			foundFont = loadFontByBase("Inter", true,
 				filepath.Join("..", "kite-web", "src", "lib", "og", "Inter-Bold.ttf"),
 				filepath.Join("kite-web", "src", "lib", "og", "Inter-Bold.ttf"),
 				`/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf`,
@@ -310,7 +330,7 @@ func loadFont(family string, bold bool, italic bool) *truetype.Font {
 				`C:\Windows\Fonts\arialbd.ttf`,
 			)
 		} else {
-			candidates = append(candidates,
+			foundFont = loadFontByBase("Inter", false,
 				filepath.Join("..", "kite-web", "src", "lib", "og", "Inter-Regular.ttf"),
 				filepath.Join("kite-web", "src", "lib", "og", "Inter-Regular.ttf"),
 				`/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf`,
@@ -320,7 +340,6 @@ func loadFont(family string, bold bool, italic bool) *truetype.Font {
 		}
 	}
 
-	foundFont := tryLoadTTFFiles(candidates)
 	if foundFont == nil {
 		if bold && italic && fontBoldItalic != nil {
 			foundFont = fontBoldItalic

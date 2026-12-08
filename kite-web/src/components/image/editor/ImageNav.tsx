@@ -5,9 +5,14 @@ import {
   DownloadIcon,
   EyeIcon,
   Loader2Icon,
+  Redo2Icon,
   RefreshCwIcon,
+  Undo2Icon,
 } from "lucide-react";
-import { useImageEditorStore } from "@/lib/image/state";
+import {
+  normalizeImageFormat,
+  useImageEditorStore,
+} from "@/lib/image/state";
 import { useAppId } from "@/lib/hooks/params";
 import { useImageTemplateRenderPreviewMutation } from "@/lib/api/mutations";
 import {
@@ -36,6 +41,10 @@ export default function ImageNav({
 }: Props) {
   const appId = useAppId();
   const template = useImageEditorStore((s) => s.template);
+  const undo = useImageEditorStore((s) => s.undo);
+  const redo = useImageEditorStore((s) => s.redo);
+  const canUndo = useImageEditorStore((s) => s.canUndo());
+  const canRedo = useImageEditorStore((s) => s.canRedo());
   const renderPreviewMutation = useImageTemplateRenderPreviewMutation(appId);
 
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -61,7 +70,7 @@ export default function ImageNav({
       const res = await renderPreviewMutation.mutateAsync({
         width: template.width,
         height: template.height,
-        format: template.format || "png",
+        format: normalizeImageFormat(template.format),
         data: template.data,
         sample_data: template.sample_data || {},
       });
@@ -148,6 +157,29 @@ export default function ImageNav({
         </div>
 
         <div className="flex items-center space-x-2 sm:space-x-4 md:space-x-6">
+          <div className="hidden md:flex items-center space-x-1 mr-1">
+            <button
+              type="button"
+              className="p-1.5 rounded-md text-foreground/80 hover:text-foreground hover:bg-muted disabled:opacity-35 disabled:pointer-events-none cursor-pointer"
+              onClick={undo}
+              disabled={!canUndo}
+              title="Undo (Ctrl+Z)"
+              aria-label="Undo"
+            >
+              <Undo2Icon className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              className="p-1.5 rounded-md text-foreground/80 hover:text-foreground hover:bg-muted disabled:opacity-35 disabled:pointer-events-none cursor-pointer"
+              onClick={redo}
+              disabled={!canRedo}
+              title="Redo (Ctrl+Y)"
+              aria-label="Redo"
+            >
+              <Redo2Icon className="h-4 w-4" />
+            </button>
+          </div>
+
           <button
             type="button"
             className="flex space-x-2 text-foreground/80 hover:text-foreground items-center p-1.5 md:p-0 rounded-md hover:bg-muted md:hover:bg-transparent cursor-pointer"

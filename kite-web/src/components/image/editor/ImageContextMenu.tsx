@@ -11,14 +11,13 @@ import {
   ContextMenuSubTrigger,
 } from "@/components/ui/context-menu";
 import {
+  AlignCenterHorizontalIcon,
   CopyPlusIcon,
   Trash2Icon,
   EyeIcon,
   EyeOffIcon,
   LockIcon,
   UnlockIcon,
-  ArrowUpIcon,
-  ArrowDownIcon,
   BringToFrontIcon,
   SendToBackIcon,
   Maximize2Icon,
@@ -33,6 +32,7 @@ import {
 } from "lucide-react";
 import { useImageEditorStore } from "@/lib/image/state";
 import { Layer } from "@/lib/types/image.gen";
+import { createLayerFromPreset } from "./layers";
 
 interface Props {
   children: ReactNode;
@@ -89,109 +89,12 @@ export default function ImageContextMenu({ children, onFitView }: Props) {
 
   const handleAdd = useCallback(
     (type: Layer["type"]) => {
-      const artboardCenterX = Math.round(template.width / 2 - 100);
-      const artboardCenterY = Math.round(template.height / 2 - 25);
-
-      const defaults: Record<string, Partial<Layer>> = {
-        background: {
-          name: "Background Layer",
-          type: "background",
-          x: 0,
-          y: 0,
-          width: template.width,
-          height: template.height,
-          color: "#1e1f22",
-          border_radius: 0,
-        },
-        text: {
-          name: "Text Layer",
-          type: "text",
-          x: artboardCenterX,
-          y: artboardCenterY,
-          width: 250,
-          height: 50,
-          content: "Sample Text",
-          font_size: 24,
-          font_weight: "bold",
-          color: "#ffffff",
-          text_align: "left",
-        },
-        image: {
-          name: "Image Layer",
-          type: "image",
-          x: artboardCenterX,
-          y: artboardCenterY,
-          width: 120,
-          height: 120,
-          image_url: "https://cdn.discordapp.com/embed/avatars/0.png",
-          border_radius: 12,
-        },
-        shape: {
-          name: "Rectangle",
-          type: "shape",
-          x: artboardCenterX,
-          y: artboardCenterY,
-          width: 200,
-          height: 120,
-          color: "#2b2d31",
-          border_radius: 8,
-          border_width: 1,
-          border_color: "#3f4147",
-        },
-        progress_bar: {
-          name: "Progress Bar",
-          type: "progress_bar",
-          x: artboardCenterX,
-          y: artboardCenterY,
-          width: 320,
-          height: 24,
-          value: "75",
-          max_value: "100",
-          fill_color: "#5865F2",
-          background_color: "rgba(255, 255, 255, 0.15)",
-          border_radius: 12,
-        },
-        badge: {
-          name: "Badge",
-          type: "badge",
-          x: artboardCenterX,
-          y: artboardCenterY,
-          width: 100,
-          height: 32,
-          label: "PRO",
-          color: "#5865F2",
-          text_color: "#ffffff",
-          font_size: 14,
-          border_radius: 16,
-        },
-        repeater: {
-          name: "Leaderboard",
-          type: "repeater",
-          x: artboardCenterX,
-          y: artboardCenterY,
-          width: 400,
-          height: 220,
-          items_expression: "leaderboard",
-          max_items: 5,
-          item_height: 38,
-          gap: 6,
-          item_template: {
-            show_rank: true,
-            show_avatar: true,
-            name_field: "username",
-            score_field: "points",
-            row_background_color: "#2b2d31",
-            name_color: "#ffffff",
-            score_color: "#5865F2",
-            border_radius: 6,
-          },
-        },
-      };
-
-      const layerData = defaults[type] || defaults.text;
-      addLayer(layerData as Omit<Layer, "id">);
+      const layerData = createLayerFromPreset(type, template);
+      if (layerData) {
+        addLayer(layerData);
+      }
     },
-    [template.width, template.height, addLayer]
+    [template, addLayer]
   );
 
   return (
@@ -258,6 +161,85 @@ export default function ImageContextMenu({ children, onFitView }: Props) {
               <SendToBackIcon className="mr-2 h-4 w-4" />
               <span>Send to Back</span>
             </ContextMenuItem>
+            {activeLayer.type !== "background" && (
+              <>
+                <ContextMenuSeparator />
+                <ContextMenuSub>
+                  <ContextMenuSubTrigger>
+                    <AlignCenterHorizontalIcon className="mr-2 h-4 w-4" />
+                    <span>Align</span>
+                  </ContextMenuSubTrigger>
+                  <ContextMenuSubContent className="w-48">
+                    <ContextMenuItem
+                      onClick={() => updateLayer(activeLayer.id, { x: 0 })}
+                    >
+                      <span>Left</span>
+                    </ContextMenuItem>
+                    <ContextMenuItem
+                      onClick={() =>
+                        updateLayer(activeLayer.id, {
+                          x: Math.round(
+                            (template.width - activeLayer.width) / 2
+                          ),
+                        })
+                      }
+                    >
+                      <span>Center Horizontally</span>
+                    </ContextMenuItem>
+                    <ContextMenuItem
+                      onClick={() =>
+                        updateLayer(activeLayer.id, {
+                          x: Math.round(template.width - activeLayer.width),
+                        })
+                      }
+                    >
+                      <span>Right</span>
+                    </ContextMenuItem>
+                    <ContextMenuSeparator />
+                    <ContextMenuItem
+                      onClick={() => updateLayer(activeLayer.id, { y: 0 })}
+                    >
+                      <span>Top</span>
+                    </ContextMenuItem>
+                    <ContextMenuItem
+                      onClick={() =>
+                        updateLayer(activeLayer.id, {
+                          y: Math.round(
+                            (template.height - activeLayer.height) / 2
+                          ),
+                        })
+                      }
+                    >
+                      <span>Center Vertically</span>
+                    </ContextMenuItem>
+                    <ContextMenuItem
+                      onClick={() =>
+                        updateLayer(activeLayer.id, {
+                          y: Math.round(template.height - activeLayer.height),
+                        })
+                      }
+                    >
+                      <span>Bottom</span>
+                    </ContextMenuItem>
+                    <ContextMenuSeparator />
+                    <ContextMenuItem
+                      onClick={() =>
+                        updateLayer(activeLayer.id, {
+                          x: Math.round(
+                            (template.width - activeLayer.width) / 2
+                          ),
+                          y: Math.round(
+                            (template.height - activeLayer.height) / 2
+                          ),
+                        })
+                      }
+                    >
+                      <span>Center on Canvas</span>
+                    </ContextMenuItem>
+                  </ContextMenuSubContent>
+                </ContextMenuSub>
+              </>
+            )}
             <ContextMenuSeparator />
             <ContextMenuItem
               className="text-destructive focus:text-destructive"

@@ -738,7 +738,7 @@ export function ColorPanelBody({
         });
         url = r ? String(r) : "";
       }
-      if (!/^(https?:|data:)/.test(url)) url = DEFAULT_PLACEHOLDER_PHOTO;
+      if (!/^(https?:|data:|\/)/.test(url)) url = DEFAULT_PLACEHOLDER_PHOTO;
       return {
         key: `${l.id || `img_${i}`}`,
         layerId: l.id || "",

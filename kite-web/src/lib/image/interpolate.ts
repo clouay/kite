@@ -85,14 +85,14 @@ export function resolveValue(path: string, context: Record<string, any>): any {
     const getRawOrInterpolatedUrl = (val?: string): string | undefined => {
       if (!val || typeof val !== "string") return undefined;
       const trimmedVal = val.trim();
-      if (/^(https?:|data:)/.test(trimmedVal)) return trimmedVal;
+      if (/^(https?:|data:|\/)/.test(trimmedVal)) return trimmedVal;
       // If it contains a template placeholder e.g. {{avatar}}
       if (trimmedVal.includes("{{")) {
         const interpolated = interpolateTemplate(trimmedVal, context);
-        if (/^(https?:|data:)/.test(interpolated)) return interpolated;
+        if (/^(https?:|data:|\/)/.test(interpolated)) return interpolated;
       }
       const direct = resolveValue(trimmedVal, context);
-      if (typeof direct === "string" && /^(https?:|data:)/.test(direct)) {
+      if (typeof direct === "string" && /^(https?:|data:|\/)/.test(direct)) {
         return direct;
       }
       return undefined;
@@ -147,7 +147,7 @@ export function resolveValue(path: string, context: Record<string, any>): any {
 
     if (!imgUrl) {
       const direct = resolveValue(baseKey, context);
-      if (typeof direct === "string" && /^(https?:|data:)/.test(direct)) {
+      if (typeof direct === "string" && /^(https?:|data:|\/)/.test(direct)) {
         imgUrl = direct;
       }
     }
@@ -166,7 +166,7 @@ export function resolveValue(path: string, context: Record<string, any>): any {
 
     if (!imgUrl) {
       for (const val of Object.values(context)) {
-        if (typeof val === "string" && /^(https?:|data:)/.test(val)) {
+        if (typeof val === "string" && /^(https?:|data:|\/)/.test(val)) {
           imgUrl = val;
           break;
         }
@@ -174,7 +174,7 @@ export function resolveValue(path: string, context: Record<string, any>): any {
     }
 
     if (!imgUrl) {
-      imgUrl = "https://cdn.discordapp.com/embed/avatars/0.png";
+      imgUrl = DEFAULT_PLACEHOLDER_PHOTO;
     }
 
     const cached = getCachedPhotoColors(imgUrl);
@@ -272,7 +272,7 @@ export function resolveLayerValueClient(
     (fieldName === "image_url" ||
       fieldName === "url" ||
       fieldName === "avatar") &&
-    /^(https?:|data:)/.test(defaultValue) &&
+    /^(https?:|data:|\/)/.test(defaultValue) &&
     defaultValue !== DEFAULT_PLACEHOLDER_PHOTO;
 
   // 3. Candidate name check alone, provided defaultValue doesn't contain an inline template placeholder

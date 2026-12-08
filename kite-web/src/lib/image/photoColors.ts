@@ -163,9 +163,10 @@ export function extractColorsFromImage(
   };
 
   // 1. First attempt: the API extracts the colors server side, which isn't
-  // blocked by the image host's CORS settings.
+  // blocked by the image host's CORS settings. Same-origin bundled assets
+  // (e.g. "/icons/...") extract directly via browser canvas.
   const serverColors: Promise<APIResponse<ImageExtractColorsResponse> | null> =
-    colorAppId
+    colorAppId && !url.startsWith("/")
       ? apiRequest<ImageExtractColorsResponse>(
           `/v1/apps/${colorAppId}/images/extract-colors`,
           {

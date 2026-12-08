@@ -11,7 +11,10 @@ import {
   ImageTemplatesDrawer,
 } from "./ImageMobileDrawers";
 import { saveImageEditorSkeletonHint } from "./ImageEditorSkeleton";
-import { useImageEditorStore } from "@/lib/image/state";
+import {
+  normalizeImageFormat,
+  useImageEditorStore,
+} from "@/lib/image/state";
 import { useAppId } from "@/lib/hooks/params";
 import { useIsMobile } from "@/lib/hooks/use-mobile";
 import { useImageTemplateUpdateMutation } from "@/lib/api/mutations";
@@ -59,7 +62,7 @@ export default function ImageEditor() {
         description: template.description,
         width: template.width,
         height: template.height,
-        format: template.format,
+        format: normalizeImageFormat(template.format),
         data: template.data,
         sample_data: template.sample_data,
       });

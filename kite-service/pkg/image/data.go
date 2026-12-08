@@ -29,7 +29,21 @@ const (
 	LayerTypeProgressBar LayerType = "progress_bar"
 	LayerTypeBadge       LayerType = "badge"
 	LayerTypeRepeater    LayerType = "repeater"
+	LayerTypeLine        LayerType = "line"
+	LayerTypeDraw        LayerType = "draw"
 )
+
+type Point struct {
+	X float64 `json:"x"`
+	Y float64 `json:"y"`
+}
+
+type DrawStroke struct {
+	Points      []Point `json:"points"`
+	Color       string  `json:"color,omitempty"`
+	StrokeWidth float64 `json:"stroke_width,omitempty"`
+	DashStyle   string  `json:"dash_style,omitempty"`
+}
 
 type GradientStop struct {
 	Offset float64 `json:"offset"`
@@ -125,6 +139,16 @@ type Layer struct {
 	Gap             float64           `json:"gap,omitempty"`
 	Direction       string            `json:"direction,omitempty"`
 	ItemTemplate    *RepeaterTemplate `json:"item_template,omitempty"`
+
+	LineType  string       `json:"line_type,omitempty"`
+	DashStyle string       `json:"dash_style,omitempty"`
+	LineCap   string       `json:"line_cap,omitempty"`
+	StartCap  string       `json:"start_cap,omitempty"`
+	EndCap    string       `json:"end_cap,omitempty"`
+	Curve     float64      `json:"curve,omitempty"`
+	Smooth    *bool        `json:"smooth,omitempty"`
+	Points    []Point      `json:"points,omitempty"`
+	Strokes   []DrawStroke `json:"strokes,omitempty"`
 }
 
 type ImageData struct {

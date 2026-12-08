@@ -1,0 +1,292 @@
+import React from "react";
+import { PenToolIcon } from "lucide-react";
+import env from "@/lib/env/client";
+import { Layer } from "@/lib/types/image.gen";
+import { useImageEditorStore } from "@/lib/image/state";
+import { buildSmoothSvgPath, getSvgDashArray } from "@/lib/image/vectorPath";
+import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
+import { NumberInput } from "@/components/ui/number-input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
+import { ColorInput } from "../ColorPicker";
+import { ShadowControls } from "./sharedControls";
+import {
+  LayerDefinition,
+  LayerInspectorProps,
+  LayerRenderProps,
+} from "./types";
+
+export function DrawCanvas({ layer, resolveColor }: LayerRenderProps) {
+  const w = Math.max(1, layer.width || 1);
+  const h = Math.max(1, layer.height || 1);
+  const strokes = layer.strokes || [];
+  const smooth = layer.smooth !== false;
+  const lineCap = (layer.line_cap || "round") as "round" | "butt" | "square";
+
+  const shadowColor = layer.shadow_color
+    ? resolveColor(layer.shadow_color, "rgba(0,0,0,0.5)")
+    : undefined;
+
+  return (
+    <svg
+      width={w}
+      height={h}
+      viewBox={`0 0 ${w} ${h}`}
+      className="w-full h-full overflow-visible block"
+      style={{
+        filter:
+          (layer.shadow_blur || 0) > 0 || shadowColor
+            ? `drop-shadow(0px 2px ${Math.max(
+                1,
+                Math.round((layer.shadow_blur || 6) / 2)
+              )}px ${shadowColor || "rgba(0,0,0,0.5)"})`
+            : undefined,
+      }}
+    >
+      {strokes.map((stroke, idx) => {
+        if (!stroke.points || stroke.points.length === 0) return null;
+        const pts = stroke.points.map((p) => ({ x: p.x * w, y: p.y * h }));
+        const col = resolveColor(stroke.color || layer.color, "#ffffff");
+        const sw = Math.min(40, Math.max(1, stroke.stroke_width || layer.stroke_width || 4));
+        const dash = getSvgDashArray(
+          stroke.dash_style || layer.dash_style,
+          sw,
+          lineCap
+        );
+
+        if (pts.length === 1) {
+          return (
+            <circle
+              key={idx}
+              cx={pts[0].x}
+              cy={pts[0].y}
+              r={sw / 2}
+              fill={col}
+            />
+          );
+        }
+
+        return (
+          <path
+            key={idx}
+            d={buildSmoothSvgPath(pts, smooth)}
+            fill="none"
+            stroke={col}
+            strokeWidth={sw}
+            strokeLinecap={lineCap}
+            strokeLinejoin="round"
+            strokeDasharray={dash}
+          />
+        );
+      })}
+    </svg>
+  );
+}
+
+export function DrawSettings({ layer, onUpdate }: LayerInspectorProps) {
+  const startDrawMode = useImageEditorStore((s) => s.startDrawMode);
+  const strokes = layer.strokes || [];
+  const thickness = Math.min(40, Math.max(1, layer.stroke_width || 4));
+
+  const updateAllStrokeProps = (
+    patch: Partial<{ color: string; stroke_width: number; dash_style: string }>
+  ) => {
+    const nextStrokes = strokes.map((s) => ({
+      ...s,
+      ...patch,
+    }));
+    onUpdate({
+      ...patch,
+      strokes: nextStrokes,
+    });
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="space-y-1.5">
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          className="w-full"
+          onClick={() =>
+            startDrawMode({
+              targetLayerId: layer.id,
+              tool: "freehand",
+              color: layer.color || "#ffffff",
+              strokeWidth: Math.min(32, thickness),
+              dashStyle: (layer.dash_style as any) || "solid",
+              smooth: layer.smooth !== false,
+            })
+          }
+        >
+          Add strokes on canvas
+        </Button>
+        <div className="text-[11px] text-muted-foreground">
+          {strokes.length} {strokes.length === 1 ? "stroke" : "strokes"} in this
+          drawing
+        </div>
+      </div>
+
+      <div className="space-y-1.5">
+        <Label className="text-xs text-muted-foreground">Color</Label>
+        <ColorInput
+          value={layer.color || "#ffffff"}
+          onChange={(color) => updateAllStrokeProps({ color })}
+          placeholder="#ffffff"
+        />
+      </div>
+
+      <div className="space-y-1.5">
+        <div className="flex items-center justify-between">
+          <Label className="text-xs text-muted-foreground">Thickness</Label>
+          <span className="text-xs text-muted-foreground font-mono">
+            {thickness}px
+          </span>
+        </div>
+        <div className="flex items-center gap-3">
+          <input
+            type="range"
+            min={1}
+            max={40}
+            step={1}
+            value={thickness}
+            onChange={(e) =>
+              updateAllStrokeProps({
+                stroke_width: parseInt(e.target.value) || 1,
+              })
+            }
+            className="flex-1 accent-primary h-2 bg-muted rounded cursor-pointer"
+          />
+          <NumberInput
+            min={1}
+            max={40}
+            value={thickness}
+            onChange={(val) => updateAllStrokeProps({ stroke_width: val })}
+            className="w-16 h-8 text-xs font-mono text-center"
+          />
+        </div>
+      </div>
+
+      <div className="space-y-1.5">
+        <Label className="text-xs text-muted-foreground">Stroke Style</Label>
+        <Select
+          value={layer.dash_style || "solid"}
+          onValueChange={(dash_style) => updateAllStrokeProps({ dash_style })}
+        >
+          <SelectTrigger>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="solid">Solid</SelectItem>
+            <SelectItem value="dashed">Dashed</SelectItem>
+            <SelectItem value="dotted">Dotted</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
+
+      <div className="flex items-center justify-between p-3 rounded-lg border border-border/50 bg-muted/20">
+        <div>
+          <Label className="text-xs font-medium text-foreground">
+            Smooth Strokes
+          </Label>
+          <div className="text-[11px] text-muted-foreground">
+            Curve smoothing between freehand points
+          </div>
+        </div>
+        <Switch
+          checked={layer.smooth !== false}
+          onCheckedChange={(smooth) => onUpdate({ smooth })}
+        />
+      </div>
+    </div>
+  );
+}
+
+export function DrawAdvancedSettings({ layer, onUpdate }: LayerInspectorProps) {
+  return (
+    <div className="space-y-3">
+      <div className="space-y-1.5">
+        <Label className="text-xs text-muted-foreground">Line Cap</Label>
+        <Select
+          value={layer.line_cap || "round"}
+          onValueChange={(line_cap) => onUpdate({ line_cap })}
+        >
+          <SelectTrigger>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="round">Round</SelectItem>
+            <SelectItem value="butt">Flat</SelectItem>
+            <SelectItem value="square">Square</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
+
+      <ShadowControls layer={layer} onUpdate={onUpdate} />
+    </div>
+  );
+}
+
+export const drawLayerDefinition: LayerDefinition = {
+  type: "draw",
+  meta: {
+    title: "Draw Layer",
+    description:
+      "Multi-stroke freehand and straight sketch created directly on canvas.",
+    docsPage: `${env.NEXT_PUBLIC_DOCS_LINK}/image-generation/layers/draw-layer`,
+  },
+  defaultFieldName: "draw_color",
+  getVisual: () => ({ icon: PenToolIcon, color: "#f97316" }),
+  getSubtitle: (layer: Layer) => {
+    const count = layer.strokes?.length || 0;
+    return `${count} ${count === 1 ? "stroke" : "strokes"}`;
+  },
+  presets: [
+    {
+      id: "draw",
+      section: "Elements",
+      title: "Draw",
+      description: "Draw freehand or straight lines directly on the canvas.",
+      icon: PenToolIcon,
+      color: "#f97316",
+      create: ({ x, y }) => ({
+        name: "Drawing",
+        type: "draw",
+        color: "#ffffff",
+        stroke_width: 4,
+        line_cap: "round",
+        dash_style: "solid",
+        smooth: true,
+        freeform: true,
+        x,
+        y,
+        width: 180,
+        height: 80,
+        strokes: [
+          {
+            points: [
+              { x: 0.1, y: 0.7 },
+              { x: 0.35, y: 0.25 },
+              { x: 0.65, y: 0.75 },
+              { x: 0.9, y: 0.3 },
+            ],
+            color: "#ffffff",
+            stroke_width: 4,
+            dash_style: "solid",
+          },
+        ],
+      }),
+    },
+  ],
+  CanvasComponent: DrawCanvas,
+  SettingsComponent: DrawSettings,
+  AdvancedSettingsComponent: DrawAdvancedSettings,
+};

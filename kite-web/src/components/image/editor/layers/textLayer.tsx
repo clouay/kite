@@ -1,7 +1,17 @@
 import React from "react";
-import { BracesIcon, TypeIcon } from "lucide-react";
-import { Label } from "@/components/ui/label";
+import env from "@/lib/env/client";
+import {
+  AlignCenterHorizontalIcon,
+  AlignCenterIcon,
+  AlignEndHorizontalIcon,
+  AlignLeftIcon,
+  AlignRightIcon,
+  AlignStartHorizontalIcon,
+  TypeIcon,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { NumberInput } from "@/components/ui/number-input";
 import {
   Select,
@@ -10,7 +20,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import {
   interpolateTemplate,
@@ -181,6 +190,14 @@ function TextSettings({ layer, onUpdate }: LayerInspectorProps) {
     ? "bottom"
     : "middle";
 
+  const isItalic = layer.font_style === "italic";
+  const currentCase = layer.text_transform || "none";
+  const overflowMode: "wrap" | "auto_fit" | "truncate" = layer.auto_fit
+    ? "auto_fit"
+    : layer.truncate
+    ? "truncate"
+    : "wrap";
+
   return (
     <div className="space-y-4 pt-3 border-t border-border/50">
       <div className="space-y-1.5">
@@ -251,182 +268,190 @@ function TextSettings({ layer, onUpdate }: LayerInspectorProps) {
         </div>
       </div>
 
-      <div className="space-y-1.5">
-        <Label className="text-xs text-muted-foreground">
-          Alignment &amp; Anchor
-        </Label>
-        <div className="flex items-center gap-3">
-          <div className="grid grid-cols-3 gap-1 p-1 bg-muted/40 rounded-md border border-border/50 shrink-0">
+      {/* Style & Case */}
+      <div className="grid grid-cols-2 gap-3">
+        <div className="space-y-1.5">
+          <Label className="text-xs text-muted-foreground">Style</Label>
+          <Button
+            type="button"
+            variant={isItalic ? "secondary" : "outline"}
+            size="sm"
+            className="w-full h-8 text-xs gap-1.5"
+            onClick={() =>
+              onUpdate({ font_style: isItalic ? "normal" : "italic" })
+            }
+          >
+            <span className="italic font-serif font-semibold">I</span>
+            <span>Italic</span>
+          </Button>
+        </div>
+
+        <div className="space-y-1.5">
+          <Label className="text-xs text-muted-foreground">Case</Label>
+          <div className="grid grid-cols-3 gap-1">
             {[
-              { h: "left", v: "top", label: "Top Left", arrow: "↖" },
-              { h: "center", v: "top", label: "Top Middle", arrow: "↑" },
-              { h: "right", v: "top", label: "Top Right", arrow: "↗" },
-              { h: "left", v: "middle", label: "Middle Left", arrow: "←" },
-              { h: "center", v: "middle", label: "Center", arrow: "•" },
-              { h: "right", v: "middle", label: "Middle Right", arrow: "→" },
-              { h: "left", v: "bottom", label: "Bottom Left", arrow: "↙" },
-              { h: "center", v: "bottom", label: "Bottom Middle", arrow: "↓" },
-              { h: "right", v: "bottom", label: "Bottom Right", arrow: "↘" },
-            ].map((pos) => {
-              const isSelected = hAlign === pos.h && vAlign === pos.v;
+              { value: "none", label: "Aa", title: "Default case" },
+              { value: "uppercase", label: "AA", title: "UPPERCASE" },
+              { value: "lowercase", label: "aa", title: "lowercase" },
+            ].map((opt) => (
+              <Button
+                key={opt.value}
+                type="button"
+                variant={currentCase === opt.value ? "secondary" : "outline"}
+                size="sm"
+                className="h-8 px-0 text-xs font-medium"
+                title={opt.title}
+                onClick={() => onUpdate({ text_transform: opt.value })}
+              >
+                {opt.label}
+              </Button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Horizontal + Vertical Alignment */}
+      <div className="space-y-1.5">
+        <Label className="text-xs text-muted-foreground">Alignment</Label>
+        <div className="flex items-center gap-2">
+          <div className="grid grid-cols-3 gap-1 flex-1 p-1 rounded-md border border-border/50 bg-muted/20">
+            {[
+              { value: "left", icon: AlignLeftIcon, title: "Align Left" },
+              { value: "center", icon: AlignCenterIcon, title: "Align Center" },
+              { value: "right", icon: AlignRightIcon, title: "Align Right" },
+            ].map((opt) => {
+              const Icon = opt.icon;
               return (
                 <button
-                  key={`${pos.v}-${pos.h}`}
+                  key={opt.value}
                   type="button"
-                  title={pos.label}
+                  title={opt.title}
                   onClick={() =>
-                    onUpdate({ text_align: pos.h, vertical_align: pos.v })
+                    onUpdate({ text_align: opt.value, vertical_align: vAlign })
                   }
                   className={cn(
-                    "w-7 h-7 rounded flex items-center justify-center text-xs transition-colors",
-                    isSelected
-                      ? "bg-primary text-primary-foreground font-bold shadow-sm"
+                    "h-7 rounded flex items-center justify-center transition-colors",
+                    hAlign === opt.value
+                      ? "bg-primary text-primary-foreground shadow-sm"
                       : "text-muted-foreground hover:text-foreground hover:bg-muted"
                   )}
                 >
-                  {pos.arrow}
+                  <Icon className="h-3.5 w-3.5" />
                 </button>
               );
             })}
           </div>
 
-          <div className="flex-1 space-y-1">
-            <Select
-              value={`${vAlign}-${hAlign}`}
-              onValueChange={(val) => {
-                const [v, h] = val.split("-");
-                onUpdate({ text_align: h, vertical_align: v });
-              }}
+          <div className="grid grid-cols-3 gap-1 flex-1 p-1 rounded-md border border-border/50 bg-muted/20">
+            {[
+              {
+                value: "top",
+                icon: AlignStartHorizontalIcon,
+                title: "Align Top",
+              },
+              {
+                value: "middle",
+                icon: AlignCenterHorizontalIcon,
+                title: "Align Middle",
+              },
+              {
+                value: "bottom",
+                icon: AlignEndHorizontalIcon,
+                title: "Align Bottom",
+              },
+            ].map((opt) => {
+              const Icon = opt.icon;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  title={opt.title}
+                  onClick={() =>
+                    onUpdate({ text_align: hAlign, vertical_align: opt.value })
+                  }
+                  className={cn(
+                    "h-7 rounded flex items-center justify-center transition-colors",
+                    vAlign === opt.value
+                      ? "bg-primary text-primary-foreground shadow-sm"
+                      : "text-muted-foreground hover:text-foreground hover:bg-muted"
+                  )}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+
+      {/* Overflow Behavior */}
+      <div className="space-y-1.5">
+        <Label className="text-xs text-muted-foreground">Text Overflow</Label>
+        <div className="grid grid-cols-3 gap-1.5">
+          {[
+            { id: "wrap", label: "Wrap" },
+            { id: "auto_fit", label: "Auto-fit" },
+            { id: "truncate", label: "Truncate" },
+          ].map((opt) => (
+            <Button
+              key={opt.id}
+              type="button"
+              variant={overflowMode === opt.id ? "secondary" : "outline"}
+              size="sm"
+              className="h-8 text-xs"
+              onClick={() =>
+                onUpdate({
+                  auto_fit: opt.id === "auto_fit",
+                  truncate: opt.id === "truncate",
+                })
+              }
             >
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="top-left">Top Left</SelectItem>
-                <SelectItem value="top-center">Top Middle</SelectItem>
-                <SelectItem value="top-right">Top Right</SelectItem>
-                <SelectItem value="middle-left">Middle Left</SelectItem>
-                <SelectItem value="middle-center">Center</SelectItem>
-                <SelectItem value="middle-right">Middle Right</SelectItem>
-                <SelectItem value="bottom-left">Bottom Left</SelectItem>
-                <SelectItem value="bottom-center">Bottom Middle</SelectItem>
-                <SelectItem value="bottom-right">Bottom Right</SelectItem>
-              </SelectContent>
-            </Select>
-            <div className="text-[11px] text-muted-foreground">
-              Wrapped text aligns to position
-            </div>
-          </div>
+              {opt.label}
+            </Button>
+          ))}
         </div>
       </div>
 
-      <div className="space-y-3 pt-1">
-        <div className="flex items-center justify-between">
-          <div>
-            <Label className="text-xs font-medium text-foreground">
-              Auto-shrink text
-            </Label>
-            <div className="text-[11px] text-muted-foreground">
-              Scales down font size if text overflows width
-            </div>
-          </div>
-          <Switch
-            checked={!!layer.auto_fit}
-            onCheckedChange={(checked) => onUpdate({ auto_fit: checked })}
-          />
-        </div>
-
-        <div className="flex items-center justify-between">
-          <div>
-            <Label className="text-xs font-medium text-foreground">
-              Truncate with ellipsis
-            </Label>
-            <div className="text-[11px] text-muted-foreground">
-              Cuts off overflow with ... on a single line
-            </div>
-          </div>
-          <Switch
-            checked={!!layer.truncate}
-            onCheckedChange={(checked) => onUpdate({ truncate: checked })}
-          />
-        </div>
-      </div>
+      <TextOutlineControls layer={layer} onUpdate={onUpdate} />
+      <ShadowControls layer={layer} onUpdate={onUpdate} />
     </div>
   );
 }
 
 function TextAdvancedSettings({ layer, onUpdate }: LayerInspectorProps) {
   return (
-    <div className="space-y-3">
-      <TextOutlineControls layer={layer} onUpdate={onUpdate} />
-      <ShadowControls layer={layer} onUpdate={onUpdate} />
-
-      <div className="grid grid-cols-2 gap-3 pt-2">
-        <div className="space-y-1.5">
-          <Label className="text-xs text-muted-foreground">Line Height</Label>
-          <Input
-            type="number"
-            step={0.05}
-            min={0.5}
-            max={3}
-            value={layer.line_height ?? 1.25}
-            onChange={(e) =>
-              onUpdate({
-                line_height: parseFloat(e.target.value) || 1.25,
-              })
-            }
-          />
-        </div>
-        <div className="space-y-1.5">
-          <Label className="text-xs text-muted-foreground">
-            Letter Spacing (px)
-          </Label>
-          <Input
-            type="number"
-            step={0.5}
-            min={-5}
-            max={20}
-            value={layer.letter_spacing ?? 0}
-            onChange={(e) =>
-              onUpdate({
-                letter_spacing: parseFloat(e.target.value) || 0,
-              })
-            }
-          />
-        </div>
-        <div className="space-y-1.5">
-          <Label className="text-xs text-muted-foreground">Style</Label>
-          <Select
-            value={layer.font_style || "normal"}
-            onValueChange={(val: any) => onUpdate({ font_style: val })}
-          >
-            <SelectTrigger>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="normal">Normal</SelectItem>
-              <SelectItem value="italic">Italic</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="space-y-1.5">
-          <Label className="text-xs text-muted-foreground">
-            Case Transform
-          </Label>
-          <Select
-            value={layer.text_transform || "none"}
-            onValueChange={(val: any) => onUpdate({ text_transform: val })}
-          >
-            <SelectTrigger>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="none">Default</SelectItem>
-              <SelectItem value="uppercase">UPPERCASE</SelectItem>
-              <SelectItem value="lowercase">lowercase</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
+    <div className="grid grid-cols-2 gap-3">
+      <div className="space-y-1.5">
+        <Label className="text-xs text-muted-foreground">Line Height</Label>
+        <Input
+          type="number"
+          step={0.05}
+          min={0.5}
+          max={3}
+          value={layer.line_height ?? 1.25}
+          onChange={(e) =>
+            onUpdate({
+              line_height: parseFloat(e.target.value) || 1.25,
+            })
+          }
+        />
+      </div>
+      <div className="space-y-1.5">
+        <Label className="text-xs text-muted-foreground">
+          Letter Spacing (px)
+        </Label>
+        <Input
+          type="number"
+          step={0.5}
+          min={-5}
+          max={20}
+          value={layer.letter_spacing ?? 0}
+          onChange={(e) =>
+            onUpdate({
+              letter_spacing: parseFloat(e.target.value) || 0,
+            })
+          }
+        />
       </div>
     </div>
   );
@@ -438,7 +463,7 @@ export const textLayerDefinition: LayerDefinition = {
     title: "Text Layer",
     description:
       "Renders dynamic or static text with customizable typography, alignment, and wrapping.",
-    docsPage: "https://docs.kitebot.io/image-generation/layers#text",
+    docsPage: `${env.NEXT_PUBLIC_DOCS_LINK}/image-generation/layers/text-layer-overview`,
   },
   defaultFieldName: "text",
   getVisual: () => ({ icon: TypeIcon, color: "#3b82f6" }),
@@ -453,9 +478,9 @@ export const textLayerDefinition: LayerDefinition = {
   presets: [
     {
       id: "text",
-      section: "Core Elements",
+      section: "Elements",
       title: "Text",
-      description: "Heading, label, or dynamic text.",
+      description: "Static or dynamic {{variable}} text.",
       icon: TypeIcon,
       color: "#3b82f6",
       create: ({ x, y }) => ({
@@ -470,28 +495,6 @@ export const textLayerDefinition: LayerDefinition = {
         font_weight: "bold",
         color: "#ffffff",
         text_align: "left",
-      }),
-    },
-    {
-      id: "dynamic_text",
-      section: "Components & Dynamic",
-      title: "Auto-Fit Text",
-      description: "Placeholder text that shrinks to fit.",
-      icon: BracesIcon,
-      color: "#5865F2",
-      create: ({ x, y }) => ({
-        name: "Dynamic Text",
-        type: "text",
-        x,
-        y,
-        width: 280,
-        height: 48,
-        content: "{{user.username}}",
-        font_size: 24,
-        font_weight: "bold",
-        color: "#5865F2",
-        text_align: "left",
-        auto_fit: true,
       }),
     },
   ],

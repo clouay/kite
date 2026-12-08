@@ -115,7 +115,10 @@ func slugify(s string) string {
 }
 
 func resolveLayerValue(layer Layer, fieldName string, defaultValue string, vars map[string]any) string {
-	if len(vars) == 0 {
+	if len(vars) == 0 || strings.Contains(defaultValue, "{{") {
+		return defaultValue
+	}
+	if layer.ID == "" {
 		return defaultValue
 	}
 
@@ -134,38 +137,27 @@ func resolveLayerValue(layer Layer, fieldName string, defaultValue string, vars 
 		aliases = []string{"max_value"}
 	}
 
-	// Build key candidates for this layer (ID, friendly Name, slugified name)
-	candidates := make([]string, 0, 6)
-	if layer.ID != "" {
-		candidates = append(candidates, layer.ID)
-	}
-	if layer.Name != "" {
-		candidates = append(candidates, layer.Name)
-		slug := slugify(layer.Name)
-		if slug != "" && slug != strings.ToLower(layer.ID) {
-			candidates = append(candidates, slug)
-		}
-	}
+	// 1. Check layer.ID + alias combinations (e.g. "player_name.text", "xp_value", "avatar_url")
+	for _, alias := range aliases {
+		keyDot := layer.ID + "." + alias
+		keyUnder := layer.ID + "_" + alias
 
-	// 1. Check candidate + alias combinations (e.g. "player_name.text", "xp_value", "avatar_url")
-	for _, cand := range candidates {
-		for _, alias := range aliases {
-			keyDot := cand + "." + alias
-			keyUnder := cand + "_" + alias
-
-			for _, k := range []string{keyDot, keyUnder} {
-				if val, ok := vars[k]; ok && val != nil && fmt.Sprint(val) != "" {
-					return fmt.Sprint(val)
-				}
-				if val, ok := vars["{{"+k+"}}"]; ok && val != nil && fmt.Sprint(val) != "" {
-					return fmt.Sprint(val)
-				}
+		for _, k := range []string{keyDot, keyUnder} {
+			if val, ok := vars[k]; ok && val != nil && fmt.Sprint(val) != "" {
+				return fmt.Sprint(val)
+			}
+			if val, ok := vars["{{"+k+"}}"]; ok && val != nil && fmt.Sprint(val) != "" {
+				return fmt.Sprint(val)
 			}
 		}
 	}
 
-	// 2. Direct layer ID check (e.g. vars["player_name"] or vars["badge-1"])
-	if layer.ID != "" {
+	isExplicitImageURL := (fieldName == "image_url" || fieldName == "url" || fieldName == "avatar") &&
+		(strings.HasPrefix(defaultValue, "http://") || strings.HasPrefix(defaultValue, "https://") || strings.HasPrefix(defaultValue, "data:") || strings.HasPrefix(defaultValue, "/")) &&
+		defaultValue != DefaultPlaceholderPhoto
+
+	// 2. Direct layer ID check (e.g. vars["player_name"] or vars["badge-1"]), unless this is a static image URL
+	if !isExplicitImageURL {
 		if val, ok := vars[layer.ID]; ok && val != nil && fmt.Sprint(val) != "" {
 			return fmt.Sprint(val)
 		}
@@ -174,52 +166,18 @@ func resolveLayerValue(layer Layer, fieldName string, defaultValue string, vars 
 		}
 	}
 
-	isExplicitImageURL := (fieldName == "image_url" || fieldName == "url" || fieldName == "avatar") &&
-		(strings.HasPrefix(defaultValue, "http://") || strings.HasPrefix(defaultValue, "https://") || strings.HasPrefix(defaultValue, "data:") || strings.HasPrefix(defaultValue, "/")) &&
-		defaultValue != DefaultPlaceholderPhoto
-
-	// 3. Candidate name check alone, provided defaultValue doesn't contain an inline template placeholder
-	// (If defaultValue has "{{ ... }}", the variable is likely for interpolation inside that template)
-	if !strings.Contains(defaultValue, "{{") && !isExplicitImageURL {
-		for _, cand := range candidates {
-			if val, ok := vars[cand]; ok && val != nil && fmt.Sprint(val) != "" {
-				return fmt.Sprint(val)
+	// 3. Iterate vars to find any matching suffix like "welcome_card.player_name.text" or "{{welcome_card.rank_badge.label}}"
+	for _, alias := range aliases {
+		targetSuffix := "." + layer.ID + "." + alias
+		targetUnderSuffix := "." + layer.ID + "_" + alias
+		for _, k := range orderedKeys(vars) {
+			v := vars[k]
+			if v == nil || fmt.Sprint(v) == "" {
+				continue
 			}
-			if val, ok := vars["{{"+cand+"}}"]; ok && val != nil && fmt.Sprint(val) != "" {
-				return fmt.Sprint(val)
-			}
-		}
-	}
-
-	// 4. Iterate vars to find any matching suffix like "rank_card.username.text" or "{{rank_card.username.text}}"
-	for _, cand := range candidates {
-		for _, alias := range aliases {
-			targetSuffix := "." + cand + "." + alias
-			targetUnderSuffix := "." + cand + "_" + alias
-			for _, k := range orderedKeys(vars) {
-				v := vars[k]
-				if v == nil || fmt.Sprint(v) == "" {
-					continue
-				}
-				cleanK := strings.Trim(k, "{} ")
-				if strings.HasSuffix(cleanK, targetSuffix) || strings.HasSuffix(cleanK, targetUnderSuffix) {
-					return fmt.Sprint(v)
-				}
-			}
-		}
-
-		if !isExplicitImageURL {
-			// Suffix match on candidate alone (e.g. ".username")
-			candSuffix := "." + cand
-			for _, k := range orderedKeys(vars) {
-				v := vars[k]
-				if v == nil || fmt.Sprint(v) == "" {
-					continue
-				}
-				cleanK := strings.Trim(k, "{} ")
-				if strings.HasSuffix(cleanK, candSuffix) {
-					return fmt.Sprint(v)
-				}
+			cleanK := strings.Trim(k, "{} ")
+			if strings.HasSuffix(cleanK, targetSuffix) || strings.HasSuffix(cleanK, targetUnderSuffix) {
+				return fmt.Sprint(v)
 			}
 		}
 	}

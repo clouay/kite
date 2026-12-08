@@ -14,13 +14,15 @@ describe("layer registry", () => {
     "text",
     "image",
     "shape",
+    "line",
+    "draw",
     "background",
     "progress_bar",
     "badge",
     "repeater",
   ];
 
-  it("registers all 7 layer definitions", () => {
+  it("registers all 9 layer definitions", () => {
     for (const type of expectedTypes) {
       expect(LAYER_DEFINITIONS[type]).toBeDefined();
       expect(LAYER_DEFINITIONS[type].type).toBe(type);
@@ -29,13 +31,29 @@ describe("layer registry", () => {
     }
   });
 
-  it("creates valid layers for every preset without external Discord placeholders", () => {
+  it("exposes 9 consolidated blocks across Elements and Dynamic Components", () => {
+    expect(ADD_LAYER_SECTIONS.map((s) => s.title)).toEqual([
+      "Elements",
+      "Dynamic Components",
+    ]);
+
     const presetIds = ADD_LAYER_SECTIONS.flatMap((s) =>
       s.items.map((item) => item.id)
     );
-    expect(presetIds.length).toBeGreaterThanOrEqual(14);
+    expect(presetIds).toHaveLength(9);
+    expect(new Set(presetIds).size).toBe(9);
 
-    for (const presetId of presetIds) {
+    const legacyAliases = [
+      "dynamic_text",
+      "progress_ring",
+      "progress_segmented",
+      "circle",
+      "hexagon",
+      "diamond",
+      "star",
+    ];
+
+    for (const presetId of [...presetIds, ...legacyAliases]) {
       const layer = createLayerFromPreset(presetId, {
         width: 800,
         height: 360,

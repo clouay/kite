@@ -1,15 +1,10 @@
 import React from "react";
-import { ActivityIcon, CircleIcon } from "lucide-react";
+import env from "@/lib/env/client";
+import { ActivityIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { NumberInput } from "@/components/ui/number-input";
 import { Switch } from "@/components/ui/switch";
 import {
   interpolateTemplate,
@@ -18,9 +13,8 @@ import {
 import { Layer } from "@/lib/types/image.gen";
 import { ColorInput } from "../ColorPicker";
 import {
-  BorderControls,
   CornerRadiusControl,
-  ShadowControls,
+  FontSelect,
   VariableFieldInput,
 } from "./sharedControls";
 import {
@@ -50,7 +44,7 @@ function ProgressBarCanvas({
   const rawMax = parseFloat(interpolateTemplate(maxRaw, sampleData)) || 100;
   const pct = Math.min(100, Math.max(0, (rawVal / rawMax) * 100));
 
-  if (layer.progress_style === "ring") {
+  if (layer.progress_style === "ring" || layer.progress_style === "circle") {
     const size = Math.min(layer.width, layer.height);
     const strokeWidth = Math.max(6, Math.round(size * 0.12));
     const r = (size - strokeWidth) / 2;
@@ -152,9 +146,6 @@ function ProgressBarCanvas({
           "rgba(255, 255, 255, 0.15)"
         ),
         borderRadius: `${layer.border_radius || 0}px`,
-        borderWidth: `${layer.border_width || 0}px`,
-        borderColor: resolveColor(layer.border_color, "transparent"),
-        borderStyle: layer.border_width ? "solid" : "none",
       }}
     >
       <div
@@ -162,11 +153,13 @@ function ProgressBarCanvas({
         style={{
           width: `${pct}%`,
           background:
-            (layer.fill_type === "gradient" ||
-              layer.fill_type === "linear-gradient") &&
+            layer.fill_type !== "solid" &&
             layer.fill_gradient &&
             layer.fill_gradient.stops &&
-            layer.fill_gradient.stops.length >= 2
+            layer.fill_gradient.stops.length >= 2 &&
+            (layer.fill_type === "gradient" ||
+              layer.fill_type === "linear-gradient" ||
+              !layer.fill_type)
               ? `linear-gradient(${
                   layer.fill_gradient.angle || 90
                 }deg, ${layer.fill_gradient.stops
@@ -199,42 +192,57 @@ function ProgressBarCanvas({
 }
 
 function ProgressBarSettings({ layer, onUpdate }: LayerInspectorProps) {
+  const style =
+    layer.progress_style === "ring" || layer.progress_style === "circle"
+      ? "ring"
+      : layer.progress_style === "segmented"
+      ? "segmented"
+      : "bar";
+  const isBar = style === "bar";
+  const isRing = style === "ring";
+
   const isBarGrad =
-    layer.fill_type === "gradient" ||
-    layer.fill_type === "linear-gradient" ||
-    (!layer.fill_type &&
-      layer.fill_gradient?.stops &&
-      layer.fill_gradient.stops.length > 0 &&
-      layer.fill_type !== "solid");
+    isBar &&
+    (layer.fill_type === "gradient" ||
+      layer.fill_type === "linear-gradient" ||
+      (!layer.fill_type &&
+        layer.fill_gradient?.stops &&
+        layer.fill_gradient.stops.length > 0 &&
+        layer.fill_type !== "solid"));
 
   return (
     <div className="space-y-4 pt-3 border-t border-border/50">
       <div className="space-y-1.5">
         <Label className="text-xs text-muted-foreground">Style</Label>
-        <Select
-          value={layer.progress_style || "bar"}
-          onValueChange={(val: any) => {
-            if (val === "ring") {
-              const size = Math.max(layer.width, layer.height, 96);
-              onUpdate({
-                progress_style: "ring",
-                width: size,
-                height: size,
-              });
-            } else {
-              onUpdate({ progress_style: val });
-            }
-          }}
-        >
-          <SelectTrigger>
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="bar">Linear Bar</SelectItem>
-            <SelectItem value="ring">Circular Ring</SelectItem>
-            <SelectItem value="segmented">Segmented Steps</SelectItem>
-          </SelectContent>
-        </Select>
+        <div className="grid grid-cols-3 gap-1.5">
+          {[
+            { value: "bar", label: "Bar" },
+            { value: "ring", label: "Ring" },
+            { value: "segmented", label: "Segmented" },
+          ].map((opt) => (
+            <Button
+              key={opt.value}
+              type="button"
+              variant={style === opt.value ? "secondary" : "outline"}
+              size="sm"
+              className="h-8 text-xs"
+              onClick={() => {
+                if (opt.value === "ring") {
+                  const size = Math.max(layer.width, layer.height, 96);
+                  onUpdate({
+                    progress_style: "ring",
+                    width: size,
+                    height: size,
+                  });
+                } else {
+                  onUpdate({ progress_style: opt.value });
+                }
+              }}
+            >
+              {opt.label}
+            </Button>
+          ))}
+        </div>
       </div>
 
       <div className="grid grid-cols-2 gap-3">
@@ -260,52 +268,54 @@ function ProgressBarSettings({ layer, onUpdate }: LayerInspectorProps) {
         </div>
       </div>
 
-      <div className="space-y-1.5">
-        <Label className="text-xs text-muted-foreground">Fill Type</Label>
-        <div className="grid grid-cols-2 gap-2">
-          <Button
-            type="button"
-            variant={isBarGrad ? "outline" : "secondary"}
-            size="sm"
-            onClick={() =>
-              onUpdate({
-                fill_type: "solid",
-                fill_color: layer.fill_color || "#5865F2",
-              })
-            }
-          >
-            Solid Color
-          </Button>
-          <Button
-            type="button"
-            variant={isBarGrad ? "secondary" : "outline"}
-            size="sm"
-            onClick={() => {
-              const existingGrad =
-                layer.fill_gradient &&
-                layer.fill_gradient.stops &&
-                layer.fill_gradient.stops.length >= 2
-                  ? layer.fill_gradient
-                  : {
-                      angle: 90,
-                      stops: [
-                        {
-                          offset: 0,
-                          color: layer.fill_color || "#5865F2",
-                        },
-                        { offset: 100, color: "#eb459e" },
-                      ],
-                    };
-              onUpdate({
-                fill_type: "linear-gradient",
-                fill_gradient: existingGrad,
-              });
-            }}
-          >
-            Gradient
-          </Button>
+      {isBar && (
+        <div className="space-y-1.5">
+          <Label className="text-xs text-muted-foreground">Fill Type</Label>
+          <div className="grid grid-cols-2 gap-2">
+            <Button
+              type="button"
+              variant={isBarGrad ? "outline" : "secondary"}
+              size="sm"
+              onClick={() =>
+                onUpdate({
+                  fill_type: "solid",
+                  fill_color: layer.fill_color || "#5865F2",
+                })
+              }
+            >
+              Solid Color
+            </Button>
+            <Button
+              type="button"
+              variant={isBarGrad ? "secondary" : "outline"}
+              size="sm"
+              onClick={() => {
+                const existingGrad =
+                  layer.fill_gradient &&
+                  layer.fill_gradient.stops &&
+                  layer.fill_gradient.stops.length >= 2
+                    ? layer.fill_gradient
+                    : {
+                        angle: 90,
+                        stops: [
+                          {
+                            offset: 0,
+                            color: layer.fill_color || "#5865F2",
+                          },
+                          { offset: 100, color: "#eb459e" },
+                        ],
+                      };
+                onUpdate({
+                  fill_type: "linear-gradient",
+                  fill_gradient: existingGrad,
+                });
+              }}
+            >
+              Gradient
+            </Button>
+          </div>
         </div>
-      </div>
+      )}
 
       {!isBarGrad ? (
         <div className="space-y-1.5">
@@ -426,44 +436,72 @@ function ProgressBarSettings({ layer, onUpdate }: LayerInspectorProps) {
           Track (Background) Color
         </Label>
         <ColorInput
-          value={layer.background_color || "#2b2d31"}
+          value={layer.background_color || "rgba(255, 255, 255, 0.15)"}
           onChange={(background_color) => onUpdate({ background_color })}
-          placeholder="#2b2d31"
+          placeholder="rgba(255, 255, 255, 0.15)"
         />
       </div>
 
-      <div className="flex items-center justify-between pt-1">
-        <div>
-          <Label className="text-xs font-medium text-foreground">
-            Show Percentage Text
-          </Label>
-          <div className="text-[11px] text-muted-foreground">
-            Displays value percentage inside bar
+      {!isRing && (
+        <CornerRadiusControl
+          value={layer.border_radius || 0}
+          onChange={(border_radius) => onUpdate({ border_radius })}
+          max={40}
+        />
+      )}
+
+      <div className="space-y-3 p-3 rounded-lg border border-border/50 bg-muted/20">
+        <div className="flex items-center justify-between">
+          <div>
+            <Label className="text-xs font-medium text-foreground">
+              Show Percentage Text
+            </Label>
+            <div className="text-[11px] text-muted-foreground">
+              Displays percentage label inside indicator
+            </div>
           </div>
+          <Switch
+            checked={!!layer.show_text}
+            onCheckedChange={(checked) => onUpdate({ show_text: checked })}
+          />
         </div>
-        <Switch
-          checked={!!layer.show_text}
-          onCheckedChange={(checked) => onUpdate({ show_text: checked })}
-        />
+
+        {layer.show_text && (
+          <div className="pt-2 border-t border-border/40 space-y-3">
+            <div className="space-y-1.5">
+              <Label className="text-xs text-muted-foreground">
+                Text Color
+              </Label>
+              <ColorInput
+                value={layer.text_color || "#ffffff"}
+                onChange={(text_color) => onUpdate({ text_color })}
+                placeholder="#ffffff"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label className="text-xs text-muted-foreground">Font</Label>
+                <FontSelect
+                  value={layer.font_family || "inherit"}
+                  onChange={(font_family) => onUpdate({ font_family })}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label className="text-xs text-muted-foreground">
+                  Size (px)
+                </Label>
+                <NumberInput
+                  min={8}
+                  max={96}
+                  value={layer.font_size || (isRing ? 14 : 12)}
+                  onChange={(font_size) => onUpdate({ font_size })}
+                />
+              </div>
+            </div>
+          </div>
+        )}
       </div>
-
-      <CornerRadiusControl
-        value={layer.border_radius || 0}
-        onChange={(border_radius) => onUpdate({ border_radius })}
-        max={40}
-      />
-    </div>
-  );
-}
-
-function ProgressBarAdvancedSettings({
-  layer,
-  onUpdate,
-}: LayerInspectorProps) {
-  return (
-    <div className="space-y-3">
-      <BorderControls layer={layer} onUpdate={onUpdate} />
-      <ShadowControls layer={layer} onUpdate={onUpdate} />
     </div>
   );
 }
@@ -474,7 +512,7 @@ export const progressBarLayerDefinition: LayerDefinition = {
     title: "Progress Bar Layer",
     description:
       "Visual indicator supporting linear bars, circular rings, and step segments.",
-    docsPage: "https://docs.kitebot.io/image-generation/layers#progress-bar",
+    docsPage: `${env.NEXT_PUBLIC_DOCS_LINK}/image-generation/layers/progress-bar-overview`,
   },
   defaultFieldName: "value",
   getVisual: () => ({ icon: ActivityIcon, color: "#f59e0b" }),
@@ -483,9 +521,9 @@ export const progressBarLayerDefinition: LayerDefinition = {
   presets: [
     {
       id: "progress_bar",
-      section: "Components & Dynamic",
+      section: "Dynamic Components",
       title: "Progress Bar",
-      description: "Horizontal bar for XP or levels.",
+      description: "Linear bar, circular ring, or step gauge.",
       icon: ActivityIcon,
       color: "#f59e0b",
       create: ({ x, y }) => ({
@@ -503,53 +541,7 @@ export const progressBarLayerDefinition: LayerDefinition = {
         border_radius: 12,
       }),
     },
-    {
-      id: "progress_ring",
-      section: "Components & Dynamic",
-      title: "Progress Ring",
-      description: "Circular progress gauge with percentage.",
-      icon: CircleIcon,
-      color: "#f59e0b",
-      create: ({ x, y }) => ({
-        name: "Progress Ring",
-        type: "progress_bar",
-        progress_style: "ring",
-        x,
-        y,
-        width: 110,
-        height: 110,
-        value: "65",
-        max_value: "100",
-        fill_color: "#5865F2",
-        background_color: "rgba(255, 255, 255, 0.15)",
-        show_text: true,
-        font_size: 16,
-      }),
-    },
-    {
-      id: "progress_segmented",
-      section: "Components & Dynamic",
-      title: "Segmented Bar",
-      description: "10-step bar for health or rank tiers.",
-      icon: ActivityIcon,
-      color: "#57f287",
-      create: ({ x, y }) => ({
-        name: "Segmented Bar",
-        type: "progress_bar",
-        progress_style: "segmented",
-        x,
-        y,
-        width: 340,
-        height: 22,
-        value: "65",
-        max_value: "100",
-        fill_color: "#57f287",
-        background_color: "rgba(255, 255, 255, 0.15)",
-        border_radius: 4,
-      }),
-    },
   ],
   CanvasComponent: ProgressBarCanvas,
   SettingsComponent: ProgressBarSettings,
-  AdvancedSettingsComponent: ProgressBarAdvancedSettings,
 };

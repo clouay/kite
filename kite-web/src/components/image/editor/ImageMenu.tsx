@@ -6,6 +6,7 @@ import React, {
   useState,
 } from "react";
 import { cn } from "@/lib/utils";
+import env from "@/lib/env/client";
 import {
   LayersIcon,
   BoxIcon,
@@ -46,6 +47,7 @@ import {
   SlidersHorizontalIcon,
   HelpCircleIcon,
   ExternalLinkIcon,
+  PenToolIcon,
 } from "lucide-react";
 import {
   DropdownMenu,
@@ -109,22 +111,49 @@ import {
   getLayerVisual,
 } from "./layers";
 
-type Tab = "layers" | "add" | "templates" | "settings";
+export type ImageMenuTab = "layers" | "add" | "templates" | "settings";
 
 interface Props {
   selectedLayerId: string | null;
   onSelectLayer: (id: string | null) => void;
+  activeTab?: ImageMenuTab;
+  onTabChange?: (tab: ImageMenuTab) => void;
+  forceAdvancedOpen?: boolean;
+  onOpenOnboarding?: () => void;
 }
 
-export default function ImageMenu({ selectedLayerId, onSelectLayer }: Props) {
-  const [tab, setTab] = useState<Tab>("layers");
+export default function ImageMenu({
+  selectedLayerId,
+  onSelectLayer,
+  activeTab,
+  onTabChange,
+  forceAdvancedOpen,
+  onOpenOnboarding,
+}: Props) {
+  const [internalTab, setInternalTab] = useState<ImageMenuTab>("layers");
+  const tab = activeTab ?? internalTab;
+
+  const setTab = useCallback(
+    (newTab: ImageMenuTab) => {
+      if (activeTab === undefined) {
+        setInternalTab(newTab);
+      }
+      onTabChange?.(newTab);
+    },
+    [activeTab, onTabChange]
+  );
+
+  const drawActive = useImageEditorStore((s) => s.drawSession.active);
+  const startDrawMode = useImageEditorStore((s) => s.startDrawMode);
+  const stopDrawMode = useImageEditorStore((s) => s.stopDrawMode);
 
   const wrappedSetTab = useCallback(
-    (newTab: Tab) => {
+    (newTab: ImageMenuTab) => {
+      stopDrawMode();
       setTab(newTab);
       onSelectLayer(null);
     },
-    [onSelectLayer]
+    [onSelectLayer, setTab, stopDrawMode]
   );
 
   return (
@@ -153,6 +182,35 @@ export default function ImageMenu({ selectedLayerId, onSelectLayer }: Props) {
             tab={tab}
             setTab={wrappedSetTab}
           />
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <div
+                data-onboarding="tab-draw"
+                className={cn(
+                  "p-3 cursor-pointer",
+                  drawActive
+                    ? "text-foreground bg-background/50 border-l-[3px] border-primary"
+                    : "text-muted-foreground hover:text-foreground hover:bg-background/20"
+                )}
+                onClick={() => {
+                  if (drawActive) {
+                    stopDrawMode();
+                  } else {
+                    startDrawMode({
+                      targetLayerId: null,
+                      tool: "freehand",
+                    });
+                  }
+                }}
+                role="button"
+              >
+                <div className="relative">
+                  <PenToolIcon className="size-8" />
+                </div>
+              </div>
+            </TooltipTrigger>
+            <TooltipContent side="right">Draw on Canvas</TooltipContent>
+          </Tooltip>
         </div>
         <div className="flex-none flex flex-col items-center gap-1">
           <MenuTab
@@ -178,17 +236,21 @@ export default function ImageMenu({ selectedLayerId, onSelectLayer }: Props) {
           {tab === "add" && <AddLayerTab onSelectLayer={onSelectLayer} />}
           {tab === "templates" && <TemplatesTab />}
           {tab === "settings" && (
-            <SettingsTab onSwitchToCanvas={() => onSelectLayer("canvas")} />
+            <SettingsTab onOpenOnboarding={onOpenOnboarding} />
           )}
 
           {/* Properties Overlays - Exact same w-96 as FlowNodeEditor */}
           {selectedLayerId &&
             (selectedLayerId === "canvas" ? (
-              <CanvasProperties onClose={() => onSelectLayer(null)} />
+              <CanvasProperties
+                onClose={() => onSelectLayer(null)}
+                forceAdvancedOpen={forceAdvancedOpen}
+              />
             ) : (
               <LayerProperties
                 layerId={selectedLayerId}
                 onClose={() => onSelectLayer(null)}
+                forceAdvancedOpen={forceAdvancedOpen}
               />
             ))}
 
@@ -207,16 +269,17 @@ function MenuTab({
   tab,
   setTab,
 }: {
-  id: Tab;
+  id: ImageMenuTab;
   icon: LucideIcon;
   title: string;
-  tab: Tab;
-  setTab: (tab: Tab) => void;
+  tab: ImageMenuTab;
+  setTab: (tab: ImageMenuTab) => void;
 }) {
   return (
     <Tooltip>
       <TooltipTrigger asChild>
         <div
+          data-onboarding={`tab-${id}`}
           className={cn(
             "p-3 cursor-pointer",
             tab === id
@@ -359,7 +422,10 @@ export function LayersTab({
   }, [layers, search]);
 
   return (
-    <div className="w-full h-full flex flex-col min-h-0 overflow-hidden">
+    <div
+      data-onboarding="layers-panel"
+      className="w-full h-full flex flex-col min-h-0 overflow-hidden"
+    >
       {/* Header */}
       <div className={cn("flex-none", hideHeader ? "px-4 py-3" : "p-5")}>
         {!hideHeader && (
@@ -415,7 +481,7 @@ export function LayersTab({
         onDragOver={handleContainerDragOver}
         className="flex-1 min-h-0 mr-1"
       >
-        <div className="space-y-1 pl-3 pr-2 pb-5">
+        <div data-onboarding="layers-list" className="space-y-1 pl-3 pr-2 pb-5">
           {filteredLayers.length === 0 && (
             <div className="text-center py-8 text-sm text-muted-foreground">
               No layers match &quot;{search}&quot;
@@ -754,12 +820,15 @@ export function LayersTab({
 export function AddLayerTab({
   onSelectLayer,
   hideHeader = false,
+  onStartDraw,
 }: {
   onSelectLayer: (id: string) => void;
   hideHeader?: boolean;
+  onStartDraw?: () => void;
 }) {
   const template = useImageEditorStore((s) => s.template);
   const addLayer = useImageEditorStore((s) => s.addLayer);
+  const startDrawMode = useImageEditorStore((s) => s.startDrawMode);
   const [search, setSearch] = useState("");
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
 
@@ -767,6 +836,14 @@ export function AddLayerTab({
     setCollapsed((c) => ({ ...c, [title]: !c[title] }));
 
   const handleAdd = (type: string) => {
+    if (type === "draw") {
+      startDrawMode({
+        targetLayerId: null,
+        tool: "freehand",
+      });
+      onStartDraw?.();
+      return;
+    }
     const item = createLayerFromPreset(type, template);
     if (item) {
       addLayer(item);
@@ -790,7 +867,10 @@ export function AddLayerTab({
     .filter((s) => s.items.length > 0);
 
   return (
-    <div className="w-full h-full flex flex-col min-h-0 overflow-hidden">
+    <div
+      data-onboarding="add-panel"
+      className="w-full h-full flex flex-col min-h-0 overflow-hidden"
+    >
       {/* Header exactly matching FlowNodeExplorer */}
       <div className={cn("flex-none", hideHeader ? "px-4 py-3" : "p-5")}>
         {!hideHeader && (
@@ -843,6 +923,7 @@ export function AddLayerTab({
                       return (
                         <div
                           key={item.id}
+                          data-onboarding={`add-preset-${item.id}`}
                           onClick={() => handleAdd(item.id)}
                           className="p-2 hover:bg-muted rounded-md relative select-none cursor-pointer"
                         >
@@ -899,7 +980,10 @@ export function TemplatesTab({
   };
 
   return (
-    <div className="w-full h-full flex flex-col min-h-0 overflow-hidden">
+    <div
+      data-onboarding="templates-panel"
+      className="w-full h-full flex flex-col min-h-0 overflow-hidden"
+    >
       {!hideHeader && (
         <div className="p-5 flex-none">
           <div className="text-xl font-bold text-foreground mb-2">
@@ -949,11 +1033,11 @@ export function TemplatesTab({
 }
 
 export function SettingsTab({
-  onSwitchToCanvas,
   hideHeader = false,
+  onOpenOnboarding,
 }: {
-  onSwitchToCanvas?: () => void;
   hideHeader?: boolean;
+  onOpenOnboarding?: () => void;
 }) {
   const editorPreferences = useImageEditorStore((s) => s.editorPreferences);
   const setEditorPreferences = useImageEditorStore(
@@ -961,7 +1045,10 @@ export function SettingsTab({
   );
 
   return (
-    <div className="w-full h-full flex flex-col min-h-0 overflow-hidden">
+    <div
+      data-onboarding="settings-panel"
+      className="w-full h-full flex flex-col min-h-0 overflow-hidden"
+    >
       {!hideHeader && (
         <div className="p-5 flex-none">
           <div className="text-xl font-bold text-foreground mb-2">
@@ -1044,16 +1131,34 @@ export function SettingsTab({
             </Select>
           </div>
 
-          <div className="pt-4 border-t border-border/50">
-            <Button
-              variant="outline"
-              className="w-full gap-2"
-              onClick={onSwitchToCanvas}
-            >
-              <LayoutTemplateIcon className="h-4 w-4 text-muted-foreground" />
-              <span>Canvas Settings</span>
-            </Button>
-          </div>
+          {onOpenOnboarding && (
+            <div className="pt-6 border-t border-border/50">
+              <div className="font-medium text-foreground mb-1">
+                Editor guide
+              </div>
+              <div className="text-muted-foreground text-sm mb-3">
+                Walk through editor controls or open the documentation.
+              </div>
+              <div className="flex items-center gap-3">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={onOpenOnboarding}
+                >
+                  Start walkthrough
+                </Button>
+                <a
+                  href={`${env.NEXT_PUBLIC_DOCS_LINK}/image-generation/basics/overview`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-sm text-primary hover:underline"
+                >
+                  Read docs
+                </a>
+              </div>
+            </div>
+          )}
         </div>
       </ScrollArea>
     </div>
@@ -1112,10 +1217,12 @@ export function CanvasProperties({
   onClose,
   className,
   hideHeader = false,
+  forceAdvancedOpen,
 }: {
   onClose: () => void;
   className?: string;
   hideHeader?: boolean;
+  forceAdvancedOpen?: boolean;
 }) {
   const template = useImageEditorStore((s) => s.template);
   const setName = useImageEditorStore((s) => s.setName);
@@ -1127,6 +1234,12 @@ export function CanvasProperties({
   const setSampleData = useImageEditorStore((s) => s.setSampleData);
   const setFormat = useImageEditorStore((s) => s.setFormat);
   const [showAdvanced, setShowAdvanced] = useState(false);
+
+  useEffect(() => {
+    if (forceAdvancedOpen) {
+      setShowAdvanced(true);
+    }
+  }, [forceAdvancedOpen]);
 
   const canvasRadius = template.data?.border_radius ?? 0;
   const maxRadius = Math.round(Math.min(template.width, template.height) / 2);
@@ -1156,30 +1269,10 @@ export function CanvasProperties({
   const sampleData = template.sample_data || {};
 
   const allVarKeys = useMemo(() => {
-    const keys = new Set<string>();
-    for (const [key] of detectedMetaMap.entries()) {
-      if (
-        !/\.(dominant|average|inverse|dominant_inverse)$/.test(key) &&
-        key !== "_layers"
-      ) {
-        keys.add(key);
-      }
-    }
-    Object.keys(sampleData).forEach((k) => {
-      if (
-        !/\.(dominant|average|inverse|dominant_inverse)$/.test(k) &&
-        k !== "_layers"
-      ) {
-        keys.add(k);
-      }
-    });
-    return Array.from(keys);
-  }, [detectedMetaMap, sampleData]);
+    return Array.from(detectedMetaMap.keys());
+  }, [detectedMetaMap]);
 
   const [viewMode, setViewMode] = useState<"fields" | "json">("fields");
-  const [showAddVar, setShowAddVar] = useState(false);
-  const [newVarKey, setNewVarKey] = useState("");
-  const [newVarVal, setNewVarVal] = useState("");
 
   const [rawJson, setRawJson] = useState(() =>
     JSON.stringify(template.sample_data || {}, null, 2)
@@ -1208,7 +1301,18 @@ export function CanvasProperties({
 
   const handleVarChange = (key: string, val: string) => {
     let parsedVal: any = val;
-    if (val !== "" && !isNaN(Number(val)) && !val.startsWith("0x")) {
+    const trimmed = val.trim();
+    if (trimmed.startsWith("[") || trimmed.startsWith("{")) {
+      try {
+        parsedVal = JSON.parse(trimmed);
+      } catch {
+        parsedVal = val;
+      }
+    } else if (
+      val !== "" &&
+      !isNaN(Number(val)) &&
+      !val.startsWith("0x")
+    ) {
       parsedVal = Number(val);
     }
     const next = setNestedValue(sampleData, key, parsedVal);
@@ -1220,24 +1324,6 @@ export function CanvasProperties({
     setSampleData(next);
   };
 
-  const handleAddVariable = () => {
-    const trimmed = newVarKey.trim();
-    if (!trimmed) return;
-    let parsedVal: any = newVarVal;
-    if (
-      newVarVal !== "" &&
-      !isNaN(Number(newVarVal)) &&
-      !newVarVal.startsWith("0x")
-    ) {
-      parsedVal = Number(newVarVal);
-    }
-    const next = setNestedValue(sampleData, trimmed, parsedVal);
-    setSampleData(next);
-    setNewVarKey("");
-    setNewVarVal("");
-    setShowAddVar(false);
-  };
-
   const colorPanel = useColorPanel();
   const tmplSlug =
     (template.name || "image")
@@ -1247,6 +1333,7 @@ export function CanvasProperties({
 
   return (
     <div
+      data-onboarding="canvas-panel"
       className={cn(
         "absolute top-0 left-0 w-96 h-full bg-background flex flex-col min-h-0 overflow-hidden z-20",
         className
@@ -1254,27 +1341,15 @@ export function CanvasProperties({
     >
       <ScrollArea className="flex-1 min-h-0 w-full">
         <div className="p-5 space-y-5 pb-8">
-          {/* Header Block matching Block Settings pattern */}
+          {/* Header Block */}
           <div className="flex-none">
-            {!hideHeader && (
-              <div className="flex items-start justify-between mb-4">
-                <div className="text-xl font-bold text-foreground">
-                  Canvas Settings
-                </div>
-                <XIcon
-                  className="h-6 w-6 text-muted-foreground hover:text-foreground cursor-pointer"
-                  onClick={onClose}
-                />
-              </div>
-            )}
-
-            <div className="mb-4">
-              <div className="flex items-center gap-1.5 mb-1">
+            <div className="flex items-center justify-between gap-2 mb-1">
+              <div className="flex items-center gap-1.5">
                 <div className="text-lg font-bold text-foreground">
-                  Image Template
+                  Canvas settings
                 </div>
                 <a
-                  href="https://docs.kitebot.io/image-generation"
+                  href={`${env.NEXT_PUBLIC_DOCS_LINK}/image-generation/basics/canvas-dimensions`}
                   target="_blank"
                   rel="noreferrer"
                   title="View documentation"
@@ -1283,10 +1358,15 @@ export function CanvasProperties({
                   <HelpCircleIcon className="h-4 w-4 text-muted-foreground hover:text-foreground transition-colors" />
                 </a>
               </div>
-              <div className="text-sm text-muted-foreground leading-relaxed">
-                Configure template dimensions, corner rounding, and dynamic
-                variable preview data.
-              </div>
+              {!hideHeader && (
+                <XIcon
+                  className="h-5 w-5 text-muted-foreground hover:text-foreground cursor-pointer shrink-0"
+                  onClick={onClose}
+                />
+              )}
+            </div>
+            <div className="text-sm text-muted-foreground leading-relaxed mb-4">
+              Configure template dimensions, corner rounding, and preview data.
             </div>
           </div>
 
@@ -1315,7 +1395,10 @@ export function CanvasProperties({
           </div>
 
           {/* Canvas Size & Rounding */}
-          <div className="space-y-4 pt-3 border-t border-border/50">
+          <div
+            data-onboarding="canvas-dimensions"
+            className="space-y-4 pt-3 border-t border-border/50"
+          >
             <div className="text-sm font-medium text-foreground">
               Canvas Dimensions
             </div>
@@ -1356,8 +1439,8 @@ export function CanvasProperties({
                   Width (px)
                 </Label>
                 <NumberInput
-                  min={50}
-                  max={4000}
+                  min={16}
+                  max={2560}
                   value={template.width}
                   fallbackOnBlur={800}
                   onChange={(val) => setDimensions(val, template.height)}
@@ -1368,8 +1451,8 @@ export function CanvasProperties({
                   Height (px)
                 </Label>
                 <NumberInput
-                  min={50}
-                  max={4000}
+                  min={16}
+                  max={2560}
                   value={template.height}
                   fallbackOnBlur={360}
                   onChange={(val) => setDimensions(template.width, val)}
@@ -1377,7 +1460,7 @@ export function CanvasProperties({
               </div>
             </div>
 
-            <div className="space-y-1.5">
+            <div data-onboarding="canvas-radius" className="space-y-1.5">
               <div className="flex items-center justify-between">
                 <Label className="text-xs text-muted-foreground">
                   Corner Radius (px)
@@ -1410,7 +1493,10 @@ export function CanvasProperties({
           </div>
 
           {/* Sample Preview Data */}
-          <div className="space-y-4 pt-3 border-t border-border/50">
+          <div
+            data-onboarding="canvas-sample-data"
+            className="space-y-4 pt-3 border-t border-border/50"
+          >
             <div className="flex items-center justify-between">
               <div>
                 <div className="text-sm font-medium text-foreground">
@@ -1463,12 +1549,15 @@ export function CanvasProperties({
                 {allVarKeys.length === 0 ? (
                   <div className="rounded-lg border border-dashed border-border bg-muted/20 p-4 text-center space-y-1">
                     <div className="text-xs text-muted-foreground">
-                      No dynamic variables detected on this template.
+                      No dynamic inputs detected on this template.
                     </div>
                     <div className="text-[11px] text-muted-foreground">
-                      Add variables like{" "}
-                      <code className="text-foreground">{"{{username}}"}</code>{" "}
-                      to text or image layers.
+                      Add{" "}
+                      <code className="text-foreground">
+                        {"{{placeholder}}"}
+                      </code>{" "}
+                      to any layer field to preview it here and expose it in
+                      the Generate Image block.
                     </div>
                   </div>
                 ) : (
@@ -1489,7 +1578,7 @@ export function CanvasProperties({
                             type="button"
                             className="text-muted-foreground hover:text-destructive text-xs"
                             onClick={() => handleRemoveVar(key)}
-                            title="Remove variable"
+                            title="Reset sample value"
                           >
                             <XIcon className="h-3.5 w-3.5" />
                           </button>
@@ -1503,68 +1592,13 @@ export function CanvasProperties({
                     );
                   })
                 )}
-
-                {showAddVar ? (
-                  <div className="space-y-3 p-3 rounded-md bg-muted/30 border border-border/50">
-                    <div className="space-y-1">
-                      <Label className="text-xs text-muted-foreground">
-                        Variable Name
-                      </Label>
-                      <Input
-                        value={newVarKey}
-                        onChange={(e) => setNewVarKey(e.target.value.trim())}
-                        placeholder="e.g. username"
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <Label className="text-xs text-muted-foreground">
-                        Sample Value
-                      </Label>
-                      <Input
-                        value={newVarVal}
-                        onChange={(e) => setNewVarVal(e.target.value)}
-                        placeholder="e.g. Kite User"
-                      />
-                    </div>
-                    <div className="flex justify-end gap-2 pt-1">
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => {
-                          setShowAddVar(false);
-                          setNewVarKey("");
-                          setNewVarVal("");
-                        }}
-                      >
-                        Cancel
-                      </Button>
-                      <Button
-                        size="sm"
-                        onClick={handleAddVariable}
-                        disabled={!newVarKey.trim()}
-                      >
-                        Add
-                      </Button>
-                    </div>
-                  </div>
-                ) : (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="w-full gap-1.5 text-xs"
-                    onClick={() => setShowAddVar(true)}
-                  >
-                    <PlusIcon className="h-3.5 w-3.5" />
-                    <span>Add Custom Variable</span>
-                  </Button>
-                )}
               </div>
             )}
           </div>
 
           {/* Collapsible Advanced Settings */}
           <Collapsible
+            data-onboarding="canvas-advanced"
             open={showAdvanced}
             onOpenChange={setShowAdvanced}
             className="pt-2 border-t border-border/50"
@@ -1640,11 +1674,13 @@ export function LayerProperties({
   onClose,
   className,
   hideHeader = false,
+  forceAdvancedOpen,
 }: {
   layerId: string;
   onClose: () => void;
   className?: string;
   hideHeader?: boolean;
+  forceAdvancedOpen?: boolean;
 }) {
   const template = useImageEditorStore((s) => s.template);
   const updateLayer = useImageEditorStore((s) => s.updateLayer);
@@ -1652,6 +1688,12 @@ export function LayerProperties({
   const duplicateLayer = useImageEditorStore((s) => s.duplicateLayer);
   const renameLayerId = useImageEditorStore((s) => s.renameLayerId);
   const [showAdvanced, setShowAdvanced] = useState(false);
+
+  useEffect(() => {
+    if (forceAdvancedOpen) {
+      setShowAdvanced(true);
+    }
+  }, [forceAdvancedOpen]);
 
   // Hooks run before the early return, React needs the same ones on every
   // render, also once the layer is deleted.
@@ -1661,18 +1703,12 @@ export function LayerProperties({
 
   if (!layer) return null;
 
-  const tmplSlug =
-    (template.name || "image")
-      .toLowerCase()
-      .replace(/[^a-z0-9_]+/g, "_")
-      .replace(/^_+|_+$/g, "") || "image";
   const layerDef = getLayerDefinition(layer.type);
-  const fieldName = layerDef?.defaultFieldName || "items";
-  const layerVarTag = `{{${tmplSlug}.${layer.id}.${fieldName}}}`;
   const meta = getLayerMeta(layer.type);
 
   return (
     <div
+      data-onboarding="layer-panel"
       className={cn(
         "absolute top-0 left-0 w-96 h-full bg-background flex flex-col min-h-0 overflow-hidden z-20",
         className
@@ -1719,7 +1755,10 @@ export function LayerProperties({
 
           {/* Name & Visibility Toolbar */}
           <div className="space-y-3 pt-3 border-t border-border/50">
-            <div className="flex items-center space-x-2">
+            <div
+              data-onboarding="layer-visibility-lock"
+              className="flex items-center space-x-2"
+            >
               <Input
                 value={layer.name}
                 onChange={(e) =>
@@ -1759,7 +1798,7 @@ export function LayerProperties({
             </div>
 
             {/* Opacity with Slider & Numeric Box */}
-            <div className="space-y-1.5">
+            <div data-onboarding="layer-opacity" className="space-y-1.5">
               <div className="flex items-center justify-between">
                 <Label className="text-xs text-muted-foreground">Opacity</Label>
                 <span className="text-xs text-muted-foreground font-mono">
@@ -1794,15 +1833,31 @@ export function LayerProperties({
 
           {/* ==================== TYPE-SPECIFIC REGULAR SETTINGS ==================== */}
           {layerDef && (
-            <layerDef.SettingsComponent
-              layer={layer}
-              onUpdate={(data) => updateLayer(layer.id, data)}
-              sampleData={template.sample_data || {}}
-            />
+            <div data-onboarding="layer-settings">
+              <layerDef.SettingsComponent
+                layer={layer}
+                onUpdate={(data) => updateLayer(layer.id, data)}
+                sampleData={template.sample_data || {}}
+              />
+            </div>
+          )}
+
+          {/* Transform & Dimensions (regular for all content layers; advanced for background) */}
+          {layer.type !== "background" && (
+            <div
+              data-onboarding="layer-transform"
+              className="pt-3 border-t border-border/50"
+            >
+              <TransformControls
+                layer={layer}
+                onUpdate={(data) => updateLayer(layer.id, data)}
+              />
+            </div>
           )}
 
           {/* ==================== COLLAPSIBLE ADVANCED SECTION ==================== */}
           <Collapsible
+            data-onboarding="layer-advanced"
             open={showAdvanced}
             onOpenChange={setShowAdvanced}
             className="pt-2 border-t border-border/50"
@@ -1834,16 +1889,11 @@ export function LayerProperties({
                 />
               )}
 
-              {/* Transform & Dimensions */}
-              <div className="pt-2 border-t border-border/40">
-                <TransformControls
-                  layer={layer}
-                  onUpdate={(data) => updateLayer(layer.id, data)}
-                />
-              </div>
-
               {/* Conditional Display (show_if) */}
-              <div className="space-y-1.5 pt-2 border-t border-border/40">
+              <div
+                data-onboarding="layer-show-if"
+                className="space-y-1.5 pt-2 border-t border-border/40"
+              >
                 <Label className="text-xs text-muted-foreground">
                   Only Show If Condition (Optional)
                 </Label>
@@ -1859,9 +1909,12 @@ export function LayerProperties({
               </div>
 
               {/* Developer IDs & References */}
-              <div className="space-y-2 pt-2 border-t border-border/40">
+              <div
+                data-onboarding="layer-id"
+                className="space-y-2 pt-2 border-t border-border/40"
+              >
                 <Label className="text-xs text-muted-foreground">
-                  Developer IDs &amp; References
+                  Layer ID
                 </Label>
                 <div className="flex gap-2 flex-wrap items-center">
                   <Tooltip>
@@ -1880,27 +1933,6 @@ export function LayerProperties({
                     </TooltipTrigger>
                     <TooltipContent>Click to copy layer ID</TooltipContent>
                   </Tooltip>
-
-                  {layer.type !== "shape" && layer.type !== "background" && (
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            navigator.clipboard.writeText(layerVarTag);
-                            toast.success("Layer variable copied");
-                          }}
-                          className="bg-primary/10 hover:bg-primary/20 text-primary font-mono rounded px-2 py-1 text-xs flex items-center gap-1.5 transition-colors"
-                        >
-                          <CopyIcon className="h-3 w-3 opacity-70" />
-                          <span>{layerVarTag}</span>
-                        </button>
-                      </TooltipTrigger>
-                      <TooltipContent>
-                        Click to copy template variable
-                      </TooltipContent>
-                    </Tooltip>
-                  )}
                 </div>
 
                 <div className="space-y-1.5 pt-1">
@@ -1922,7 +1954,10 @@ export function LayerProperties({
           </Collapsible>
 
           {/* Layer Actions Footer */}
-          <div className="pt-3 border-t border-border/50">
+          <div
+            data-onboarding="layer-actions"
+            className="pt-3 border-t border-border/50"
+          >
             <div className="flex gap-2">
               <Button
                 variant="secondary"

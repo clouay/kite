@@ -23,7 +23,7 @@ export const TEMPLATE_PRESETS: TemplatePreset[] = [
     sample_data: {
       user: {
         username: "kite",
-        avatar: "/icons/icon-maskable-512x512.png",
+        avatar_url: "/icons/icon-maskable-512x512.png",
       },
       level: 42,
       rank: 3,
@@ -71,7 +71,7 @@ export const TEMPLATE_PRESETS: TemplatePreset[] = [
           width: 130,
           height: 130,
           opacity: 1,
-          image_url: "{{user.avatar}}",
+          image_url: "{{user.avatar_url}}",
           mask: "circle",
           border_width: 3,
           border_color: "#5865F2",
@@ -190,12 +190,12 @@ export const TEMPLATE_PRESETS: TemplatePreset[] = [
     sample_data: {
       user: {
         username: "kite",
-        avatar: "/icons/icon-maskable-512x512.png",
+        avatar_url: "/icons/icon-maskable-512x512.png",
       },
       guild: {
         name: "Kite Community",
+        member_count: 1428,
       },
-      member_count: 1428,
     },
     data: {
       border_radius: 16,
@@ -237,7 +237,7 @@ export const TEMPLATE_PRESETS: TemplatePreset[] = [
           width: 120,
           height: 120,
           opacity: 1,
-          image_url: "{{user.avatar}}",
+          image_url: "{{user.avatar_url}}",
           mask: "circle",
           border_width: 4,
           border_color: "#2b2d31",
@@ -303,7 +303,7 @@ export const TEMPLATE_PRESETS: TemplatePreset[] = [
           width: 250,
           height: 22,
           opacity: 1,
-          content: "Member #{{member_count}}",
+          content: "Member #{{guild.member_count}}",
           font_family: "Inter",
           font_size: 14,
           font_weight: "600",
@@ -460,7 +460,7 @@ export const TEMPLATE_PRESETS: TemplatePreset[] = [
     sample_data: {
       user: {
         username: "kite",
-        avatar: "/icons/icon-maskable-512x512.png",
+        avatar_url: "/icons/icon-maskable-512x512.png",
       },
       level: 25,
       unlocked_role: "Regular",
@@ -506,7 +506,7 @@ export const TEMPLATE_PRESETS: TemplatePreset[] = [
           width: 120,
           height: 120,
           opacity: 1,
-          image_url: "{{user.avatar}}",
+          image_url: "{{user.avatar_url}}",
           mask: "circle",
           border_width: 3,
           border_color: "#5865F2",

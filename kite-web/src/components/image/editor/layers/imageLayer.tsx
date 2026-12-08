@@ -1,13 +1,8 @@
 import React from "react";
+import env from "@/lib/env/client";
 import { ImageIcon } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { DEFAULT_PLACEHOLDER_PHOTO } from "@/lib/image/state";
 import {
   interpolateTemplate,
@@ -18,6 +13,7 @@ import {
   BorderControls,
   CornerRadiusControl,
   LayerBlurControls,
+  OverlayTintControls,
   ShadowControls,
   VariableFieldInput,
   getClipPathForPolygon,
@@ -78,7 +74,12 @@ function ImageCanvas({ layer, sampleData, resolveColor }: LayerRenderProps) {
 
   if (isSilhouetteShadow && layer.shadow_color) {
     const sBlur = layer.shadow_blur || 10;
-    imgFilters.push(`drop-shadow(0px 2px ${sBlur}px ${layer.shadow_color})`);
+    imgFilters.push(
+      `drop-shadow(0px 2px ${sBlur}px ${resolveColor(
+        layer.shadow_color,
+        "rgba(0,0,0,0.45)"
+      )})`
+    );
   }
 
   return (
@@ -100,7 +101,10 @@ function ImageCanvas({ layer, sampleData, resolveColor }: LayerRenderProps) {
             !isSilhouetteBorder && layer.border_width ? "solid" : "none",
           boxShadow:
             !isSilhouetteShadow && layer.shadow_color
-              ? `0 0 ${layer.shadow_blur || 10}px ${layer.shadow_color}`
+              ? `0 0 ${layer.shadow_blur || 10}px ${resolveColor(
+                  layer.shadow_color,
+                  "rgba(0,0,0,0.45)"
+                )}`
               : undefined,
           clipPath,
         }}
@@ -118,7 +122,12 @@ function ImageCanvas({ layer, sampleData, resolveColor }: LayerRenderProps) {
         {layer.overlay_color && (
           <div
             className="absolute inset-0 pointer-events-none"
-            style={{ backgroundColor: layer.overlay_color }}
+            style={{
+              backgroundColor: resolveColor(
+                layer.overlay_color,
+                "rgba(0,0,0,0.5)"
+              ),
+            }}
           />
         )}
       </div>
@@ -127,6 +136,9 @@ function ImageCanvas({ layer, sampleData, resolveColor }: LayerRenderProps) {
 }
 
 function ImageSettings({ layer, onUpdate }: LayerInspectorProps) {
+  const currentMask = layer.mask || "none";
+  const currentFit = layer.object_fit || "cover";
+
   return (
     <div className="space-y-4 pt-3 border-t border-border/50">
       <div className="space-y-1.5">
@@ -141,27 +153,64 @@ function ImageSettings({ layer, onUpdate }: LayerInspectorProps) {
       </div>
 
       <div className="space-y-1.5">
-        <Label className="text-xs text-muted-foreground">Fit</Label>
-        <Select
-          value={layer.object_fit || "cover"}
-          onValueChange={(val: any) => onUpdate({ object_fit: val })}
-        >
-          <SelectTrigger>
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="cover">Cover (Crop to fill)</SelectItem>
-            <SelectItem value="contain">Contain (Fit inside)</SelectItem>
-            <SelectItem value="fill">Fill (Stretch)</SelectItem>
-          </SelectContent>
-        </Select>
+        <Label className="text-xs text-muted-foreground">Shape Mask</Label>
+        <div className="grid grid-cols-5 gap-1">
+          {[
+            { value: "none", label: "None" },
+            { value: "circle", label: "Circle" },
+            { value: "hexagon", label: "Hex" },
+            { value: "diamond", label: "Diamond" },
+            { value: "star", label: "Star" },
+          ].map((opt) => (
+            <Button
+              key={opt.value}
+              type="button"
+              variant={currentMask === opt.value ? "secondary" : "outline"}
+              size="sm"
+              className="h-8 px-1 text-xs"
+              onClick={() =>
+                onUpdate({
+                  mask: opt.value === "none" ? undefined : opt.value,
+                })
+              }
+            >
+              {opt.label}
+            </Button>
+          ))}
+        </div>
       </div>
 
-      <CornerRadiusControl
-        value={layer.border_radius || 0}
-        onChange={(border_radius) => onUpdate({ border_radius })}
-        max={150}
-      />
+      <div className="space-y-1.5">
+        <Label className="text-xs text-muted-foreground">Fit</Label>
+        <div className="grid grid-cols-3 gap-1.5">
+          {[
+            { value: "cover", label: "Cover" },
+            { value: "contain", label: "Contain" },
+            { value: "fill", label: "Fill" },
+          ].map((opt) => (
+            <Button
+              key={opt.value}
+              type="button"
+              variant={currentFit === opt.value ? "secondary" : "outline"}
+              size="sm"
+              className="h-8 text-xs"
+              onClick={() => onUpdate({ object_fit: opt.value })}
+            >
+              {opt.label}
+            </Button>
+          ))}
+        </div>
+      </div>
+
+      {!layer.mask && (
+        <CornerRadiusControl
+          value={layer.border_radius || 0}
+          onChange={(border_radius) => onUpdate({ border_radius })}
+          max={150}
+        />
+      )}
+
+      <BorderControls layer={layer} onUpdate={onUpdate} />
     </div>
   );
 }
@@ -169,30 +218,9 @@ function ImageSettings({ layer, onUpdate }: LayerInspectorProps) {
 function ImageAdvancedSettings({ layer, onUpdate }: LayerInspectorProps) {
   return (
     <div className="space-y-3">
-      <BorderControls layer={layer} onUpdate={onUpdate} />
-      <LayerBlurControls layer={layer} onUpdate={onUpdate} />
+      <OverlayTintControls layer={layer} onUpdate={onUpdate} />
       <ShadowControls layer={layer} onUpdate={onUpdate} />
-
-      <div className="space-y-1.5 pt-1">
-        <Label className="text-xs text-muted-foreground">Shape Mask</Label>
-        <Select
-          value={layer.mask || "none"}
-          onValueChange={(val: any) =>
-            onUpdate({ mask: val === "none" ? undefined : val })
-          }
-        >
-          <SelectTrigger>
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="none">None (Standard)</SelectItem>
-            <SelectItem value="circle">Circle</SelectItem>
-            <SelectItem value="hexagon">Hexagon</SelectItem>
-            <SelectItem value="diamond">Diamond</SelectItem>
-            <SelectItem value="star">Star</SelectItem>
-          </SelectContent>
-        </Select>
-      </div>
+      <LayerBlurControls layer={layer} onUpdate={onUpdate} />
     </div>
   );
 }
@@ -200,10 +228,10 @@ function ImageAdvancedSettings({ layer, onUpdate }: LayerInspectorProps) {
 export const imageLayerDefinition: LayerDefinition = {
   type: "image",
   meta: {
-    title: "Image / Avatar Layer",
+    title: "Image Layer",
     description:
       "Displays images or avatars with aspect fitting, polygon masks, borders, and filters.",
-    docsPage: "https://docs.kitebot.io/image-generation/layers#image",
+    docsPage: `${env.NEXT_PUBLIC_DOCS_LINK}/image-generation/layers/image-layer-overview`,
   },
   defaultFieldName: "image_url",
   getVisual: () => ({ icon: ImageIcon, color: "#10b981" }),
@@ -222,13 +250,13 @@ export const imageLayerDefinition: LayerDefinition = {
   presets: [
     {
       id: "image",
-      section: "Core Elements",
-      title: "Image / Avatar",
-      description: "Custom graphic or profile picture.",
+      section: "Elements",
+      title: "Image",
+      description: "Photo, logo, or user avatar.",
       icon: ImageIcon,
       color: "#10b981",
       create: ({ x, y }) => ({
-        name: "Image / Avatar",
+        name: "Image",
         type: "image",
         x,
         y,

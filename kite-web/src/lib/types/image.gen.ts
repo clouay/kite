@@ -18,6 +18,18 @@ export const LayerTypeImage: LayerType = "image";
 export const LayerTypeProgressBar: LayerType = "progress_bar";
 export const LayerTypeBadge: LayerType = "badge";
 export const LayerTypeRepeater: LayerType = "repeater";
+export const LayerTypeLine: LayerType = "line";
+export const LayerTypeDraw: LayerType = "draw";
+export interface Point {
+  x: number /* float64 */;
+  y: number /* float64 */;
+}
+export interface DrawStroke {
+  points: Point[];
+  color?: string;
+  stroke_width?: number /* float64 */;
+  dash_style?: string;
+}
 export interface GradientStop {
   offset: number /* float64 */;
   color: string;
@@ -103,6 +115,15 @@ export interface Layer {
   gap?: number /* float64 */;
   direction?: string;
   item_template?: RepeaterTemplate;
+  line_type?: string;
+  dash_style?: string;
+  line_cap?: string;
+  start_cap?: string;
+  end_cap?: string;
+  curve?: number /* float64 */;
+  smooth?: boolean;
+  points?: Point[];
+  strokes?: DrawStroke[];
 }
 export interface ImageData {
   version?: number /* int */;

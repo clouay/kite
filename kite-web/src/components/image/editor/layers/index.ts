@@ -2,7 +2,9 @@ import { LayersIcon } from "lucide-react";
 import { Layer } from "@/lib/types/image.gen";
 import { backgroundLayerDefinition } from "./backgroundLayer";
 import { badgeLayerDefinition } from "./badgeLayer";
+import { drawLayerDefinition } from "./drawLayer";
 import { imageLayerDefinition } from "./imageLayer";
+import { lineLayerDefinition } from "./lineLayer";
 import { progressBarLayerDefinition } from "./progressBarLayer";
 import { repeaterLayerDefinition } from "./repeaterLayer";
 import { shapeLayerDefinition } from "./shapeLayer";
@@ -21,6 +23,8 @@ export const LAYER_DEFINITION_LIST: LayerDefinition[] = [
   textLayerDefinition,
   imageLayerDefinition,
   shapeLayerDefinition,
+  lineLayerDefinition,
+  drawLayerDefinition,
   backgroundLayerDefinition,
   progressBarLayerDefinition,
   badgeLayerDefinition,
@@ -59,9 +63,8 @@ export function getLayerMeta(type: string): LayerMeta {
 }
 
 const SECTION_ORDER: Array<AddLayerPreset["section"]> = [
-  "Core Elements",
-  "Components & Dynamic",
-  "Shapes & Containers",
+  "Elements",
+  "Dynamic Components",
 ];
 
 const ALL_PRESETS: AddLayerPreset[] = LAYER_DEFINITION_LIST.flatMap(
@@ -75,6 +78,93 @@ export const ADD_LAYER_SECTIONS: Array<{
   title: sectionTitle,
   items: ALL_PRESETS.filter((preset) => preset.section === sectionTitle),
 }));
+
+const LEGACY_PRESET_OVERRIDES: Record<
+  string,
+  { baseType: Layer["type"]; patch: Partial<Layer> }
+> = {
+  dynamic_text: {
+    baseType: "text",
+    patch: {
+      name: "Dynamic Text",
+      width: 280,
+      content: "{{user.username}}",
+      color: "#5865F2",
+      auto_fit: true,
+    },
+  },
+  progress_ring: {
+    baseType: "progress_bar",
+    patch: {
+      name: "Progress Ring",
+      progress_style: "ring",
+      width: 110,
+      height: 110,
+      show_text: true,
+      font_size: 16,
+    },
+  },
+  progress_segmented: {
+    baseType: "progress_bar",
+    patch: {
+      name: "Segmented Bar",
+      progress_style: "segmented",
+      width: 340,
+      height: 22,
+      fill_color: "#57f287",
+      border_radius: 4,
+    },
+  },
+  circle: {
+    baseType: "shape",
+    patch: {
+      name: "Circle",
+      shape_type: "circle",
+      freeform: false,
+      width: 120,
+      height: 120,
+      color: "#5865F2",
+      border_radius: 9999,
+      border_width: 0,
+    },
+  },
+  hexagon: {
+    baseType: "shape",
+    patch: {
+      name: "Hexagon",
+      shape_type: "hexagon",
+      freeform: false,
+      width: 120,
+      height: 120,
+      color: "#5865F2",
+      border_width: 0,
+    },
+  },
+  diamond: {
+    baseType: "shape",
+    patch: {
+      name: "Diamond",
+      shape_type: "diamond",
+      freeform: false,
+      width: 120,
+      height: 120,
+      color: "#eb459e",
+      border_width: 0,
+    },
+  },
+  star: {
+    baseType: "shape",
+    patch: {
+      name: "Star",
+      shape_type: "star",
+      freeform: false,
+      width: 100,
+      height: 100,
+      color: "#faa61a",
+      border_width: 0,
+    },
+  },
+};
 
 export function createLayerFromPreset(
   presetId: string,
@@ -96,17 +186,20 @@ export function createLayerFromPreset(
     Math.min(template.height - 80, baseCenterY + step)
   );
 
-  const preset =
-    ALL_PRESETS.find((p) => p.id === presetId) ||
-    LAYER_DEFINITIONS[presetId]?.presets[0];
-  if (!preset) return null;
-
-  const created = preset.create({
+  const ctx = {
     x: artboardCenterX,
     y: artboardCenterY,
     canvasWidth: template.width,
     canvasHeight: template.height,
-  });
+  };
+
+  const legacyAlias = LEGACY_PRESET_OVERRIDES[presetId];
+  const preset =
+    ALL_PRESETS.find((p) => p.id === presetId) ||
+    LAYER_DEFINITIONS[legacyAlias?.baseType || presetId]?.presets[0];
+  if (!preset) return null;
+
+  const created = preset.create(ctx);
 
   return {
     visible: true,
@@ -116,5 +209,6 @@ export function createLayerFromPreset(
     width: 200,
     height: 50,
     ...created,
+    ...(legacyAlias?.patch || {}),
   };
 }

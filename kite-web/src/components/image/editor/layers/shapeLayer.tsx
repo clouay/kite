@@ -1,4 +1,5 @@
 import React from "react";
+import env from "@/lib/env/client";
 import {
   CircleIcon,
   DiamondIcon,
@@ -6,14 +7,8 @@ import {
   SquareIcon,
   StarIcon,
 } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Layer } from "@/lib/types/image.gen";
 import {
@@ -21,7 +16,6 @@ import {
   BorderControls,
   CornerRadiusControl,
   FillSettings,
-  LayerBlurControls,
   ShadowControls,
   buildFillBackgroundStyle,
 } from "./sharedControls";
@@ -100,9 +94,10 @@ function ShapeCanvas({ layer, resolveColor }: LayerRenderProps) {
             }
             style={{
               filter: layer.shadow_color
-                ? `drop-shadow(0 0 ${layer.shadow_blur || 10}px ${
-                    layer.shadow_color
-                  })`
+                ? `drop-shadow(0 0 ${layer.shadow_blur || 10}px ${resolveColor(
+                    layer.shadow_color,
+                    "rgba(0,0,0,0.45)"
+                  )})`
                 : undefined,
             }}
           />
@@ -129,7 +124,10 @@ function ShapeCanvas({ layer, resolveColor }: LayerRenderProps) {
         ),
         borderStyle: layer.border_width || isGlass ? "solid" : "none",
         boxShadow: layer.shadow_color
-          ? `0 0 ${layer.shadow_blur || 10}px ${layer.shadow_color}`
+          ? `0 0 ${layer.shadow_blur || 10}px ${resolveColor(
+              layer.shadow_color,
+              "rgba(0,0,0,0.45)"
+            )}`
           : isGlass
           ? "0 8px 32px 0 rgba(0, 0, 0, 0.3)"
           : undefined,
@@ -139,51 +137,64 @@ function ShapeCanvas({ layer, resolveColor }: LayerRenderProps) {
         WebkitBackdropFilter: layer.backdrop_blur
           ? `blur(${layer.backdrop_blur}px)`
           : undefined,
-        filter: layer.blur ? `blur(${layer.blur}px)` : undefined,
       }}
     />
   );
 }
 
 function ShapeSettings({ layer, onUpdate }: LayerInspectorProps) {
+  const currentShape =
+    !layer.shape_type || layer.shape_type === "square"
+      ? "rectangle"
+      : layer.shape_type;
+  const isRect =
+    !layer.shape_type ||
+    layer.shape_type === "rectangle" ||
+    layer.shape_type === "square";
+
   return (
     <div className="space-y-4 pt-3 border-t border-border/50">
-      <div className="text-sm font-medium text-foreground">Shape &amp; Fill</div>
-
       <div className="space-y-1.5">
         <Label className="text-xs text-muted-foreground">Shape</Label>
-        <Select
-          value={layer.shape_type || "rectangle"}
-          onValueChange={(val: any) => {
-            if (val === "rectangle") {
-              onUpdate({
-                shape_type: "rectangle",
-                freeform: true,
-              });
-            } else {
-              const size = Math.max(layer.width, layer.height);
-              onUpdate({
-                shape_type: val,
-                width: size,
-                height: size,
-                border_radius: val === "circle" ? 9999 : layer.border_radius,
-                freeform: false,
-              });
-            }
-          }}
-        >
-          <SelectTrigger>
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="rectangle">Rectangle</SelectItem>
-            <SelectItem value="square">Square</SelectItem>
-            <SelectItem value="circle">Circle</SelectItem>
-            <SelectItem value="hexagon">Hexagon</SelectItem>
-            <SelectItem value="diamond">Diamond</SelectItem>
-            <SelectItem value="star">Star</SelectItem>
-          </SelectContent>
-        </Select>
+        <div className="grid grid-cols-5 gap-1">
+          {[
+            { value: "rectangle", label: "Rect" },
+            { value: "circle", label: "Circle" },
+            { value: "hexagon", label: "Hex" },
+            { value: "diamond", label: "Diamond" },
+            { value: "star", label: "Star" },
+          ].map((opt) => (
+            <Button
+              key={opt.value}
+              type="button"
+              variant={currentShape === opt.value ? "secondary" : "outline"}
+              size="sm"
+              className="h-8 px-1 text-xs"
+              onClick={() => {
+                if (opt.value === "rectangle") {
+                  onUpdate({
+                    shape_type: "rectangle",
+                    freeform: true,
+                    border_radius:
+                      layer.shape_type === "circle" ? 8 : layer.border_radius,
+                  });
+                } else {
+                  const size = Math.max(layer.width, layer.height);
+                  onUpdate({
+                    shape_type: opt.value,
+                    width: size,
+                    height: size,
+                    border_radius:
+                      opt.value === "circle" ? 9999 : layer.border_radius,
+                    freeform: false,
+                  });
+                }
+              }}
+            >
+              {opt.label}
+            </Button>
+          ))}
+        </div>
       </div>
 
       <FillSettings
@@ -193,16 +204,15 @@ function ShapeSettings({ layer, onUpdate }: LayerInspectorProps) {
         defaultGradStart="#5865F2"
       />
 
-      {layer.shape_type !== "circle" &&
-        layer.shape_type !== "star" &&
-        layer.shape_type !== "hexagon" &&
-        layer.shape_type !== "diamond" && (
-          <CornerRadiusControl
-            value={layer.border_radius || 0}
-            onChange={(border_radius) => onUpdate({ border_radius })}
-            max={120}
-          />
-        )}
+      {isRect && (
+        <CornerRadiusControl
+          value={layer.border_radius || 0}
+          onChange={(border_radius) => onUpdate({ border_radius })}
+          max={120}
+        />
+      )}
+
+      <BorderControls layer={layer} onUpdate={onUpdate} />
     </div>
   );
 }
@@ -225,9 +235,7 @@ function ShapeAdvancedSettings({ layer, onUpdate }: LayerInspectorProps) {
         />
       </div>
 
-      <BorderControls layer={layer} onUpdate={onUpdate} />
       <BackdropBlurControls layer={layer} onUpdate={onUpdate} />
-      <LayerBlurControls layer={layer} onUpdate={onUpdate} />
       <ShadowControls layer={layer} onUpdate={onUpdate} />
     </div>
   );
@@ -239,7 +247,7 @@ export const shapeLayerDefinition: LayerDefinition = {
     title: "Shape Layer",
     description:
       "Vector shapes including rectangles, circles, and polygons with solid or gradient fills.",
-    docsPage: "https://docs.kitebot.io/image-generation/layers#shape",
+    docsPage: `${env.NEXT_PUBLIC_DOCS_LINK}/image-generation/layers/shape-layer-overview`,
   },
   defaultFieldName: "items",
   getVisual: (shapeType?: string) => {
@@ -254,13 +262,13 @@ export const shapeLayerDefinition: LayerDefinition = {
   presets: [
     {
       id: "shape",
-      section: "Shapes & Containers",
-      title: "Rectangle",
-      description: "Card container, divider, or panel.",
+      section: "Elements",
+      title: "Shape",
+      description: "Rectangle, circle, or polygon container.",
       icon: SquareIcon,
       color: "#8b5cf6",
       create: ({ x, y }) => ({
-        name: "Rectangle",
+        name: "Shape",
         type: "shape",
         shape_type: "rectangle",
         freeform: true,
@@ -272,87 +280,6 @@ export const shapeLayerDefinition: LayerDefinition = {
         border_radius: 8,
         border_width: 1,
         border_color: "#3f4147",
-      }),
-    },
-    {
-      id: "circle",
-      section: "Shapes & Containers",
-      title: "Circle",
-      description: "Circular frame or accent shape.",
-      icon: CircleIcon,
-      color: "#8b5cf6",
-      create: ({ x, y }) => ({
-        name: "Circle",
-        type: "shape",
-        shape_type: "circle",
-        freeform: false,
-        x,
-        y,
-        width: 120,
-        height: 120,
-        color: "#5865F2",
-        border_radius: 9999,
-        border_width: 0,
-      }),
-    },
-    {
-      id: "hexagon",
-      section: "Shapes & Containers",
-      title: "Hexagon",
-      description: "Six-sided polygon shape.",
-      icon: HexagonIcon,
-      color: "#8b5cf6",
-      create: ({ x, y }) => ({
-        name: "Hexagon",
-        type: "shape",
-        shape_type: "hexagon",
-        freeform: false,
-        x,
-        y,
-        width: 120,
-        height: 120,
-        color: "#5865F2",
-        border_width: 0,
-      }),
-    },
-    {
-      id: "diamond",
-      section: "Shapes & Containers",
-      title: "Diamond",
-      description: "Four-sided diamond shape.",
-      icon: DiamondIcon,
-      color: "#eb459e",
-      create: ({ x, y }) => ({
-        name: "Diamond",
-        type: "shape",
-        shape_type: "diamond",
-        freeform: false,
-        x,
-        y,
-        width: 120,
-        height: 120,
-        color: "#eb459e",
-        border_width: 0,
-      }),
-    },
-    {
-      id: "star",
-      section: "Shapes & Containers",
-      title: "Star",
-      description: "Five-pointed star icon.",
-      icon: StarIcon,
-      color: "#faa61a",
-      create: ({ x, y }) => ({
-        name: "Star",
-        type: "shape",
-        shape_type: "star",
-        freeform: false,
-        x,
-        y,
-        width: 100,
-        height: 100,
-        color: "#faa61a",
-        border_width: 0,
       }),
     },
   ],

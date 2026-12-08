@@ -24,6 +24,7 @@ import { useAppId } from "@/lib/hooks/params";
 import { useRouter } from "next/router";
 import Link from "next/link";
 import { eventSourceName, eventSources } from "@/lib/flow/eventTypes";
+import { IMAGE_EDITOR_BETA } from "@/lib/image/beta";
 
 export default function AppSidebarStudioNav() {
   const appId = useAppId();
@@ -64,9 +65,10 @@ export default function AppSidebarStudioNav() {
             icon: MailPlusIcon,
           },
           {
-            name: "Image Templates",
+            name: "Image templates",
             url: "/apps/[appId]/images",
             icon: ImageIcon,
+            badge: IMAGE_EDITOR_BETA ? "Beta" : undefined,
           },
         ],
       },

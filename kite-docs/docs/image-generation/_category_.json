@@ -1,0 +1,8 @@
+{
+  "label": "Image Generation",
+  "position": 3.5,
+  "link": {
+    "type": "generated-index",
+    "description": "Technical reference for Kite Image Templates: workspace controls, layer specifications, placeholders, photo color extraction, flow integration, and server rendering."
+  }
+}

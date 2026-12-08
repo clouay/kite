@@ -1,6 +1,12 @@
 import { create } from "zustand";
 import { ImageTemplate } from "@/lib/types/wire.gen";
 import { ImageData, Layer } from "@/lib/types/image.gen";
+import {
+  DEFAULT_PLACEHOLDER_PHOTO,
+  extractTemplateInputs,
+} from "./placeholders";
+
+export { DEFAULT_PLACEHOLDER_PHOTO };
 
 interface HistoryState {
   past: ImageTemplate[];
@@ -14,15 +20,29 @@ export interface EditorPreferences {
   showHoverOutlines: boolean;
 }
 
+export interface DrawSession {
+  active: boolean;
+  targetLayerId: string | null;
+  tool: "freehand" | "line";
+  color: string;
+  strokeWidth: number;
+  dashStyle: "solid" | "dashed" | "dotted";
+  smooth: boolean;
+}
+
 export interface ImageEditorState {
   template: ImageTemplate;
   selectedLayerId: string | null;
   highlightedLayerId: string | null;
   zoom: number;
+  drawSession: DrawSession;
   history: HistoryState;
   hasUnsavedChanges: boolean;
   editorPreferences: EditorPreferences;
   setEditorPreferences: (prefs: Partial<EditorPreferences>) => void;
+  startDrawMode: (opts?: Partial<Omit<DrawSession, "active">>) => void;
+  updateDrawSession: (patch: Partial<Omit<DrawSession, "active">>) => void;
+  stopDrawMode: () => void;
 
   // Actions
   setName: (name: string) => void;
@@ -64,8 +84,6 @@ export interface ImageEditorState {
   canRedo: () => boolean;
 }
 
-export const DEFAULT_PLACEHOLDER_PHOTO = "/icons/icon-maskable-512x512.png";
-
 export function normalizeImageFormat(format?: string): "png" | "jpeg" {
   const f = (format || "").trim().toLowerCase();
   return f === "jpg" || f === "jpeg" ? "jpeg" : "png";
@@ -83,82 +101,15 @@ export function extractPlaceholdersFromLayers(
   layers: Layer[]
 ): Map<string, PlaceholderMeta> {
   const map = new Map<string, PlaceholderMeta>();
-
-  for (const layer of layers) {
-    if (!layer || typeof layer !== "object") continue;
-
-    for (const [propName, propVal] of Object.entries(layer)) {
-      if (typeof propVal !== "string" || !propVal.includes("{{")) continue;
-
-      const matches = Array.from(
-        propVal.matchAll(/\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}/g)
-      );
-      for (const m of matches) {
-        const key = m[1].trim();
-        if (!key) continue;
-
-        // Skip dynamic auto-computed photo color expressions (e.g. {{image_avatar.average}}, {{user.avatar.dominant}})
-        if (
-          key.endsWith(".average") ||
-          key.endsWith(".dominant") ||
-          key.endsWith(".color") ||
-          key.startsWith("photo.") ||
-          key.startsWith("avatar.")
-        ) {
-          continue;
-        }
-
-        const isImage =
-          propName === "image_url" ||
-          layer.type === "image" ||
-          /(avatar|image|icon|photo|pfp|pic|banner|logo|thumbnail|img)/i.test(
-            key
-          );
-
-        const isMax =
-          propName === "max_value" || /(max|limit|target|goal)/i.test(key);
-
-        const isNumeric =
-          (layer.type === "progress_bar" && propName === "value") ||
-          isMax ||
-          /(xp|exp|score|points|level|rank|count|total|members|percent|pct)/i.test(
-            key
-          );
-
-        let fallbackValue: any = `Sample ${key}`;
-        if (isImage) {
-          fallbackValue = DEFAULT_PLACEHOLDER_PHOTO;
-        } else if (isMax) {
-          fallbackValue = /(xp|exp|score)/i.test(key) ? 2000 : 100;
-        } else if (isNumeric) {
-          if (/(xp|exp|score)/i.test(key)) fallbackValue = 1250;
-          else if (/(count|total|members)/i.test(key)) fallbackValue = 500;
-          else if (/(rank)/i.test(key)) fallbackValue = 1;
-          else fallbackValue = 65;
-        }
-
-        const existing = map.get(key);
-        if (!existing) {
-          map.set(key, {
-            key,
-            isImage,
-            isNumeric,
-            isMax,
-            fallbackValue,
-          });
-        } else {
-          if (isImage) {
-            existing.isImage = true;
-            existing.fallbackValue = DEFAULT_PLACEHOLDER_PHOTO;
-          } else if (isNumeric && !existing.isImage) {
-            existing.isNumeric = true;
-            existing.fallbackValue = fallbackValue;
-          }
-        }
-      }
-    }
+  for (const input of extractTemplateInputs(layers)) {
+    map.set(input.key, {
+      key: input.key,
+      isImage: input.isImage,
+      isNumeric: input.isNumeric,
+      isMax: input.isMax,
+      fallbackValue: input.fallbackValue,
+    });
   }
-
   return map;
 }
 
@@ -270,6 +221,15 @@ export const useImageEditorStore = create<ImageEditorState>((set, get) => ({
   selectedLayerId: null,
   highlightedLayerId: null,
   zoom: 1,
+  drawSession: {
+    active: false,
+    targetLayerId: null,
+    tool: "freehand",
+    color: "#ffffff",
+    strokeWidth: 4,
+    dashStyle: "solid",
+    smooth: true,
+  },
   hasUnsavedChanges: false,
   editorPreferences: {
     smartGuides: true,
@@ -280,6 +240,27 @@ export const useImageEditorStore = create<ImageEditorState>((set, get) => ({
   setEditorPreferences: (prefs) =>
     set((state) => ({
       editorPreferences: { ...state.editorPreferences, ...prefs },
+    })),
+  startDrawMode: (opts) =>
+    set((state) => ({
+      selectedLayerId: opts?.targetLayerId ?? null,
+      drawSession: {
+        ...state.drawSession,
+        ...opts,
+        active: true,
+      },
+    })),
+  updateDrawSession: (patch) =>
+    set((state) => ({
+      drawSession: { ...state.drawSession, ...patch },
+    })),
+  stopDrawMode: () =>
+    set((state) => ({
+      drawSession: {
+        ...state.drawSession,
+        active: false,
+        targetLayerId: null,
+      },
     })),
   history: {
     past: [],
@@ -344,9 +325,13 @@ export const useImageEditorStore = create<ImageEditorState>((set, get) => ({
 
   setDimensions: (width, height) => {
     flushContinuous(get, set);
+    const clampedW = Math.min(2560, Math.max(16, Math.round(width)));
+    const clampedH = Math.min(2560, Math.max(16, Math.round(height)));
     const current = get().template;
     const layers = current.data.layers.map((l: Layer) =>
-      l.type === "background" ? { ...l, width, height } : l
+      l.type === "background"
+        ? { ...l, width: clampedW, height: clampedH }
+        : l
     );
     const data = { ...current.data, layers };
     set((state) => ({
@@ -355,7 +340,7 @@ export const useImageEditorStore = create<ImageEditorState>((set, get) => ({
         past: [...state.history.past.slice(-50), current],
         future: [],
       },
-      template: { ...current, width, height, data },
+      template: { ...current, width: clampedW, height: clampedH, data },
     }));
   },
 

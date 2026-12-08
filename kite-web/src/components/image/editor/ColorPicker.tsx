@@ -172,12 +172,15 @@ export function ColorInput({
       }}
       onBlur={() => {
         setTypedText(null);
-        rememberRecentColor(toHexColor(displayText));
+        if (!displayText.includes("{")) {
+          rememberRecentColor(toHexColor(displayText));
+        }
       }}
       placeholder={placeholder}
       spellCheck={false}
       className={cn(
-        "h-9 min-w-0 flex-1 font-mono text-xs uppercase placeholder:normal-case",
+        "h-9 min-w-0 flex-1 font-mono text-xs placeholder:normal-case",
+        !displayText.includes("{") && "uppercase",
         isActive && "border-foreground/40"
       )}
     />
@@ -186,7 +189,11 @@ export function ColorInput({
   // Docked: the shared panel lives in the rail (see ColorPanelDock).
   if (docked) {
     return (
-      <div ref={rootRef} className={cn("flex min-w-0 gap-2", className)}>
+      <div
+        ref={rootRef}
+        data-onboarding="control-color-input"
+        className={cn("flex min-w-0 gap-2", className)}
+      >
         {swatch}
         {field}
       </div>
@@ -197,7 +204,11 @@ export function ColorInput({
   if (isMobile) {
     return (
       <>
-        <div ref={rootRef} className={cn("flex min-w-0 gap-2", className)}>
+        <div
+          ref={rootRef}
+          data-onboarding="control-color-input"
+          className={cn("flex min-w-0 gap-2", className)}
+        >
           <span onClick={() => setFallbackOpen(true)} className="contents">
             {swatch}
           </span>

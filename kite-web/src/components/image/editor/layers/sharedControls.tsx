@@ -6,12 +6,9 @@ import {
   AlignEndVerticalIcon,
   AlignStartHorizontalIcon,
   AlignStartVerticalIcon,
-  BracesIcon,
   CheckIcon,
-  MaximizeIcon,
   PencilIcon,
-  PlusIcon,
-  SearchIcon,
+  VariableIcon,
   XIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -20,11 +17,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NumberInput } from "@/components/ui/number-input";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
+import PlaceholderExplorer from "@/components/common/PlaceholderExplorer";
+import { PlaceholderGroup } from "@/lib/flow/placeholders";
 import {
   Select,
   SelectContent,
@@ -34,10 +28,13 @@ import {
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { useImageEditorStore } from "@/lib/image/state";
 import {
+  BUILTIN_FLOW_PLACEHOLDERS,
   DEFAULT_PLACEHOLDER_PHOTO,
-  useImageEditorStore,
-} from "@/lib/image/state";
+  extractTemplateInputs,
+  suggestUniquePlaceholderName,
+} from "@/lib/image/placeholders";
 import { Layer } from "@/lib/types/image.gen";
 import { ColorInput } from "../ColorPicker";
 
@@ -135,56 +132,27 @@ export function buildFillBackgroundStyle(
   return { hasGrad, background: finalBg };
 }
 
-interface CommonVariableEntry {
-  key: string;
-  group: string;
-  preview: string;
-}
-
-const COMMON_VARIABLES: CommonVariableEntry[] = [
-  { key: "user.username", group: "User", preview: "kite" },
-  { key: "user.display_name", group: "User", preview: "Kite" },
-  {
-    key: "user.avatar",
-    group: "User",
-    preview: DEFAULT_PLACEHOLDER_PHOTO,
-  },
-  { key: "user.id", group: "User", preview: "123456789012345678" },
-  { key: "guild.name", group: "Server", preview: "Kite Community" },
-  { key: "guild.icon", group: "Server", preview: "/logo.png" },
-  { key: "member_count", group: "Server", preview: "1428" },
-  { key: "level", group: "Stats", preview: "42" },
-  { key: "rank", group: "Stats", preview: "1" },
-  { key: "xp", group: "Stats", preview: "1250" },
-  { key: "max_xp", group: "Stats", preview: "2000" },
-];
-
-function collectSampleKeys(
-  obj: Record<string, any> | undefined,
-  prefix = ""
-): Array<{ key: string; preview: string }> {
-  if (!obj || typeof obj !== "object") return [];
-  const results: Array<{ key: string; preview: string }> = [];
-
-  for (const [k, v] of Object.entries(obj)) {
-    const fullKey = prefix ? `${prefix}.${k}` : k;
-    if (Array.isArray(v)) {
-      results.push({
-        key: fullKey,
-        preview: `[${v.length} item${v.length === 1 ? "" : "s"}]`,
-      });
-    } else if (v !== null && typeof v === "object") {
-      results.push(...collectSampleKeys(v, fullKey));
-    } else {
-      const str = v === undefined || v === null ? "" : String(v);
-      results.push({
-        key: fullKey,
-        preview: str.length > 26 ? `${str.slice(0, 26)}…` : str,
-      });
+function getSamplePreview(
+  sampleData: Record<string, any> | undefined,
+  key: string
+): string {
+  if (!sampleData) return "";
+  let val: any = sampleData[key];
+  if (val === undefined && key.includes(".")) {
+    let cur: any = sampleData;
+    for (const part of key.split(".")) {
+      if (cur == null || typeof cur !== "object") {
+        cur = undefined;
+        break;
+      }
+      cur = cur[part];
     }
+    val = cur;
   }
-
-  return results;
+  if (val === undefined || val === null) return "";
+  if (Array.isArray(val)) return `[${val.length} items]`;
+  const str = typeof val === "object" ? JSON.stringify(val) : String(val);
+  return str.length > 26 ? `${str.slice(0, 26)}…` : str;
 }
 
 function sanitizeVarName(raw: string): string {
@@ -222,9 +190,10 @@ export function VariableFieldInput({
   const [editingVar, setEditingVar] = useState<string | null>(null);
   const [renameVal, setRenameVal] = useState("");
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [varQuery, setVarQuery] = useState("");
+  const [customName, setCustomName] = useState("");
 
   const sampleData = useImageEditorStore((s) => s.template.sample_data);
+  const layers = useImageEditorStore((s) => s.template.data?.layers);
 
   const variables = useMemo(() => {
     if (!value) return [];
@@ -234,33 +203,31 @@ export function VariableFieldInput({
     return Array.from(new Set(matches.map((m) => m[1])));
   }, [value]);
 
-  const templateVars = useMemo(
-    () => collectSampleKeys(sampleData),
-    [sampleData]
+  const templateInputs = useMemo(
+    () => extractTemplateInputs(layers || []),
+    [layers]
   );
 
-  const normalizedQuery = varQuery.trim().toLowerCase();
+  const templateVarEntries = useMemo(
+    () =>
+      templateInputs.map((input) => ({
+        key: input.key,
+        label: input.title,
+        preview:
+          getSamplePreview(sampleData, input.key) ||
+          String(input.fallbackValue ?? ""),
+      })),
+    [templateInputs, sampleData]
+  );
 
-  const filteredTemplateVars = useMemo(() => {
-    if (!normalizedQuery) return templateVars;
-    return templateVars.filter(
-      (item) =>
-        item.key.toLowerCase().includes(normalizedQuery) ||
-        item.preview.toLowerCase().includes(normalizedQuery)
-    );
-  }, [templateVars, normalizedQuery]);
-
-  const filteredCommonVars = useMemo(() => {
-    const existingKeys = new Set(templateVars.map((t) => t.key.toLowerCase()));
-    return COMMON_VARIABLES.filter((item) => {
-      if (existingKeys.has(item.key.toLowerCase())) return false;
-      if (!normalizedQuery) return true;
-      return (
-        item.key.toLowerCase().includes(normalizedQuery) ||
-        item.group.toLowerCase().includes(normalizedQuery)
-      );
-    });
-  }, [templateVars, normalizedQuery]);
+  const uniqueSuggestion = useMemo(
+    () =>
+      suggestUniquePlaceholderName(
+        defaultVarName,
+        templateInputs.map((t) => t.key)
+      ),
+    [defaultVarName, templateInputs]
+  );
 
   const captureSelection = () => {
     const el = inputRef.current;
@@ -276,24 +243,29 @@ export function VariableFieldInput({
   const ensureSampleValue = (varName: string) => {
     const currentSample =
       useImageEditorStore.getState().template.sample_data || {};
-    let fallback: any;
-    if (/(avatar|icon|image|photo|banner|logo|pfp|thumbnail)/i.test(varName)) {
-      fallback = DEFAULT_PLACEHOLDER_PHOTO;
-    } else if (/(max_xp|max)/i.test(varName)) {
-      fallback = 2000;
-    } else if (/(xp|exp|score)/i.test(varName)) {
-      fallback = 1250;
-    } else if (/(level)/i.test(varName)) {
-      fallback = 42;
-    } else if (/(rank)/i.test(varName)) {
-      fallback = 1;
-    } else if (/(member_count|count|members)/i.test(varName)) {
-      fallback = 500;
-    } else {
-      fallback =
-        defaultSampleValue !== undefined
-          ? defaultSampleValue
-          : `Sample ${varName}`;
+    const builtin = BUILTIN_FLOW_PLACEHOLDERS.find((b) => b.key === varName);
+    let fallback: any = builtin?.preview;
+    if (fallback === undefined) {
+      if (
+        /(avatar|icon|image|photo|banner|logo|pfp|thumbnail)/i.test(varName)
+      ) {
+        fallback = DEFAULT_PLACEHOLDER_PHOTO;
+      } else if (/(max_xp|max)/i.test(varName)) {
+        fallback = 2000;
+      } else if (/(xp|exp|score)/i.test(varName)) {
+        fallback = 1250;
+      } else if (/(level)/i.test(varName)) {
+        fallback = 42;
+      } else if (/(rank)/i.test(varName)) {
+        fallback = 1;
+      } else if (/(member_count|count|members)/i.test(varName)) {
+        fallback = 500;
+      } else {
+        fallback =
+          defaultSampleValue !== undefined
+            ? defaultSampleValue
+            : `Sample ${varName}`;
+      }
     }
 
     const parts = varName.split(".");
@@ -344,7 +316,7 @@ export function VariableFieldInput({
     onChange(nextValue);
     ensureSampleValue(clean);
     setPickerOpen(false);
-    setVarQuery("");
+    setCustomName("");
     selectionRef.current = { start: nextCursorPos, end: nextCursorPos };
 
     setTimeout(() => {
@@ -363,16 +335,45 @@ export function VariableFieldInput({
     return sanitizeVarName(selectedText);
   }, [value, pickerOpen]);
 
-  const sanitizedQuery = useMemo(() => sanitizeVarName(varQuery), [varQuery]);
+  const placeholderGroups = useMemo<PlaceholderGroup[]>(() => {
+    const createTarget = selectedSlug || uniqueSuggestion;
+    const templatePlaceholders = [
+      {
+        label: selectedSlug ? `Wrap "${selectedSlug}"` : "New custom input",
+        value: createTarget,
+        description: "Creates a new input field on connected Generate Image blocks.",
+      },
+      ...templateVarEntries
+        .filter((item) => item.key !== createTarget)
+        .map((item) => ({
+          label: item.label || item.key,
+          value: item.key,
+          description: item.preview ? `Sample: ${item.preview}` : undefined,
+        })),
+    ];
 
-  const hasExactMatch = useMemo(() => {
-    if (!sanitizedQuery) return false;
-    const lower = sanitizedQuery.toLowerCase();
-    return (
-      templateVars.some((t) => t.key.toLowerCase() === lower) ||
-      COMMON_VARIABLES.some((c) => c.key.toLowerCase() === lower)
-    );
-  }, [sanitizedQuery, templateVars]);
+    const byGroup = (group: "Command User" | "Server" | "Channel") =>
+      BUILTIN_FLOW_PLACEHOLDERS.filter((b) => b.group === group).map(
+        (item) => ({
+          label: item.label,
+          value: item.key,
+          description: `Auto-filled from the ${
+            group === "Command User"
+              ? "command user"
+              : group === "Server"
+              ? "server"
+              : "channel"
+          }.`,
+        })
+      );
+
+    return [
+      { label: "Template", placeholders: templatePlaceholders },
+      { label: "User", placeholders: byGroup("Command User") },
+      { label: "Server", placeholders: byGroup("Server") },
+      { label: "Channel", placeholders: byGroup("Channel") },
+    ];
+  }, [selectedSlug, uniqueSuggestion, templateVarEntries]);
 
   const handleRename = (oldName: string) => {
     const clean = sanitizeVarName(renameVal);
@@ -413,7 +414,7 @@ export function VariableFieldInput({
   };
 
   return (
-    <div className="space-y-1.5">
+    <div data-onboarding="control-variable-input" className="space-y-1.5">
       <div className="relative flex items-center">
         {multiline ? (
           <Textarea
@@ -439,143 +440,72 @@ export function VariableFieldInput({
             className={cn("font-mono pr-9", className)}
           />
         )}
-        <Popover
+        <PlaceholderExplorer
           open={pickerOpen}
           onOpenChange={(open) => {
             if (open) captureSelection();
             setPickerOpen(open);
-            if (!open) setVarQuery("");
+            if (!open) setCustomName("");
           }}
-        >
-          <PopoverTrigger asChild>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              onMouseDown={captureSelection}
-              className={cn(
-                "absolute right-1 text-muted-foreground hover:text-foreground",
-                multiline
-                  ? "top-1.5 h-7 w-7"
-                  : "top-1/2 -translate-y-1/2 h-7 w-7"
-              )}
-              title="Insert variable placeholder {{name}}"
-              aria-label="Insert variable"
-            >
-              <BracesIcon className="h-4 w-4" />
-            </Button>
-          </PopoverTrigger>
-          <PopoverContent align="end" className="w-72 p-2 space-y-2 z-50">
-            <div className="relative">
-              <SearchIcon className="h-3.5 w-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2" />
+          placeholders={placeholderGroups}
+          onSelect={(val) => insertVariable(val)}
+          header={
+            <div className="px-3 py-2 border-b flex items-center gap-2">
               <Input
-                value={varQuery}
-                onChange={(e) => setVarQuery(e.target.value)}
+                value={customName}
+                onChange={(e) => setCustomName(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter") {
                     e.preventDefault();
-                    if (sanitizedQuery) {
-                      insertVariable(sanitizedQuery);
-                    } else if (filteredTemplateVars.length > 0) {
-                      insertVariable(filteredTemplateVars[0].key);
-                    } else if (filteredCommonVars.length > 0) {
-                      insertVariable(filteredCommonVars[0].key);
+                    const name =
+                      sanitizeVarName(customName) ||
+                      selectedSlug ||
+                      uniqueSuggestion;
+                    if (name) {
+                      insertVariable(name);
                     }
                   }
                 }}
-                placeholder="Search or type variable..."
-                className="h-8 pl-8 text-xs font-mono"
-                autoFocus
+                placeholder={`Custom input name (e.g. ${uniqueSuggestion})`}
+                className="h-8 text-xs font-mono"
               />
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                className="h-8 px-2.5 text-xs shrink-0"
+                onClick={() => {
+                  const name =
+                    sanitizeVarName(customName) ||
+                    selectedSlug ||
+                    uniqueSuggestion;
+                  if (name) {
+                    insertVariable(name);
+                  }
+                }}
+              >
+                Add
+              </Button>
             </div>
-
-            <div className="max-h-60 overflow-y-auto space-y-2 pr-0.5">
-              {selectedSlug && !varQuery.trim() && (
-                <button
-                  type="button"
-                  onClick={() => insertVariable(selectedSlug)}
-                  className="w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded bg-primary/10 hover:bg-primary/20 text-primary text-xs transition-colors"
-                >
-                  <span className="flex items-center gap-1.5 font-mono truncate">
-                    <PlusIcon className="h-3.5 w-3.5 flex-none" />
-                    <span className="truncate">
-                      Wrap as &#123;&#123;{selectedSlug}&#125;&#125;
-                    </span>
-                  </span>
-                </button>
-              )}
-
-              {filteredTemplateVars.length > 0 && (
-                <div className="space-y-1">
-                  <div className="px-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                    In This Template
-                  </div>
-                  {filteredTemplateVars.map((item) => (
-                    <button
-                      key={item.key}
-                      type="button"
-                      onClick={() => insertVariable(item.key)}
-                      className="w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded hover:bg-muted text-left transition-colors"
-                    >
-                      <span className="font-mono text-xs text-foreground truncate">
-                        &#123;&#123;{item.key}&#125;&#125;
-                      </span>
-                      {item.preview && (
-                        <span className="text-[11px] text-muted-foreground truncate max-w-[100px]">
-                          {item.preview}
-                        </span>
-                      )}
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              {filteredCommonVars.length > 0 && (
-                <div className="space-y-1">
-                  <div className="px-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                    Common Variables
-                  </div>
-                  {filteredCommonVars.map((item) => (
-                    <button
-                      key={item.key}
-                      type="button"
-                      onClick={() => insertVariable(item.key)}
-                      className="w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded hover:bg-muted text-left transition-colors"
-                    >
-                      <span className="font-mono text-xs text-foreground truncate">
-                        &#123;&#123;{item.key}&#125;&#125;
-                      </span>
-                      <span className="text-[10px] text-muted-foreground px-1.5 py-0.5 rounded bg-muted/60 flex-none">
-                        {item.group}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              {sanitizedQuery && !hasExactMatch && (
-                <button
-                  type="button"
-                  onClick={() => insertVariable(sanitizedQuery)}
-                  className="w-full flex items-center gap-1.5 px-2 py-1.5 rounded bg-muted/60 hover:bg-muted text-foreground text-xs font-mono transition-colors"
-                >
-                  <PlusIcon className="h-3.5 w-3.5 flex-none text-primary" />
-                  <span className="truncate">
-                    Insert &#123;&#123;{sanitizedQuery}&#125;&#125;
-                  </span>
-                </button>
-              )}
-
-              {filteredTemplateVars.length === 0 &&
-                filteredCommonVars.length === 0 &&
-                !sanitizedQuery && (
-                  <div className="px-2 py-3 text-center text-xs text-muted-foreground">
-                    No matching variables. Type a name to insert it.
-                  </div>
-                )}
-            </div>
-          </PopoverContent>
-        </Popover>
+          }
+        >
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            onMouseDown={captureSelection}
+            className={cn(
+              "absolute right-1 text-muted-foreground hover:text-foreground",
+              multiline
+                ? "top-1.5 h-7 w-7"
+                : "top-1/2 -translate-y-1/2 h-7 w-7"
+            )}
+            title="Insert placeholder"
+            aria-label="Insert placeholder"
+          >
+            <VariableIcon className="h-4 w-4" />
+          </Button>
+        </PlaceholderExplorer>
       </div>
 
       {variables.length > 0 && (
@@ -687,7 +617,7 @@ export function CornerRadiusControl({
   max?: number;
 }) {
   return (
-    <div className="space-y-1.5">
+    <div data-onboarding="control-corner-radius" className="space-y-1.5">
       <div className="flex items-center justify-between">
         <Label className="text-xs text-muted-foreground">Corner Radius</Label>
         <span className="text-xs text-muted-foreground font-mono">
@@ -725,7 +655,10 @@ export function BorderControls({
 }) {
   const hasBorder = (layer.border_width || 0) > 0;
   return (
-    <div className="space-y-3 p-3 rounded-lg border border-border/50 bg-muted/20">
+    <div
+      data-onboarding="control-border"
+      className="space-y-3 p-3 rounded-lg border border-border/50 bg-muted/20"
+    >
       <div className="flex items-center justify-between">
         <div>
           <Label className="text-xs font-medium text-foreground">Border</Label>
@@ -792,11 +725,13 @@ export function BorderControls({
             />
           </div>
 
-          {layer.type === "image" && (
-            <div className="space-y-1.5">
-              <Label className="text-xs text-muted-foreground">
-                Border Style
-              </Label>
+          {layer.type === "image" &&
+            !layer.mask &&
+            !(layer.border_radius && layer.border_radius > 0) && (
+              <div className="space-y-1.5">
+                <Label className="text-xs text-muted-foreground">
+                  Border Style
+                </Label>
               <Select
                 value={layer.border_mode || "silhouette"}
                 onValueChange={(val) => onUpdate({ border_mode: val })}
@@ -814,7 +749,7 @@ export function BorderControls({
                 </SelectContent>
               </Select>
             </div>
-          )}
+            )}
         </div>
       )}
     </div>
@@ -830,7 +765,10 @@ export function ShadowControls({
 }) {
   const hasShadow = (layer.shadow_blur || 0) > 0 || !!layer.shadow_color;
   return (
-    <div className="space-y-3 p-3 rounded-lg border border-border/50 bg-muted/20">
+    <div
+      data-onboarding="control-shadow"
+      className="space-y-3 p-3 rounded-lg border border-border/50 bg-muted/20"
+    >
       <div className="flex items-center justify-between">
         <div>
           <Label className="text-xs font-medium text-foreground">
@@ -901,29 +839,31 @@ export function ShadowControls({
             />
           </div>
 
-          {layer.type === "image" && (
-            <div className="space-y-1.5">
-              <Label className="text-xs text-muted-foreground">
-                Shadow Style
-              </Label>
-              <Select
-                value={layer.shadow_mode || "silhouette"}
-                onValueChange={(val) => onUpdate({ shadow_mode: val })}
-              >
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="silhouette">
-                    Silhouette (Hugs transparent graphic)
-                  </SelectItem>
-                  <SelectItem value="box">
-                    Bounding Box (Outer frame)
-                  </SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-          )}
+          {layer.type === "image" &&
+            !layer.mask &&
+            !(layer.border_radius && layer.border_radius > 0) && (
+              <div className="space-y-1.5">
+                <Label className="text-xs text-muted-foreground">
+                  Shadow Style
+                </Label>
+                <Select
+                  value={layer.shadow_mode || "silhouette"}
+                  onValueChange={(val) => onUpdate({ shadow_mode: val })}
+                >
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="silhouette">
+                      Silhouette (Hugs transparent graphic)
+                    </SelectItem>
+                    <SelectItem value="box">
+                      Bounding Box (Outer frame)
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
         </div>
       )}
     </div>
@@ -939,7 +879,10 @@ export function BackdropBlurControls({
 }) {
   const hasBlur = (layer.backdrop_blur || 0) > 0;
   return (
-    <div className="space-y-3 p-3 rounded-lg border border-border/50 bg-muted/20">
+    <div
+      data-onboarding="control-backdrop-blur"
+      className="space-y-3 p-3 rounded-lg border border-border/50 bg-muted/20"
+    >
       <div className="flex items-center justify-between">
         <div>
           <Label className="text-xs font-medium text-foreground">
@@ -982,7 +925,7 @@ export function BackdropBlurControls({
             <input
               type="range"
               min={1}
-              max={40}
+              max={48}
               step={1}
               value={layer.backdrop_blur || 12}
               onChange={(e) =>
@@ -992,7 +935,7 @@ export function BackdropBlurControls({
             />
             <NumberInput
               min={0}
-              max={60}
+              max={48}
               value={layer.backdrop_blur || 12}
               onChange={(val) => onUpdate({ backdrop_blur: val })}
               className="w-16 h-8 text-xs font-mono text-center"
@@ -1013,7 +956,10 @@ export function LayerBlurControls({
 }) {
   const hasBlur = (layer.blur || 0) > 0;
   return (
-    <div className="space-y-3 p-3 rounded-lg border border-border/50 bg-muted/20">
+    <div
+      data-onboarding="control-blur"
+      className="space-y-3 p-3 rounded-lg border border-border/50 bg-muted/20"
+    >
       <div className="flex items-center justify-between">
         <div>
           <Label className="text-xs font-medium text-foreground">
@@ -1047,7 +993,7 @@ export function LayerBlurControls({
             <input
               type="range"
               min={1}
-              max={60}
+              max={24}
               step={1}
               value={layer.blur || 8}
               onChange={(e) =>
@@ -1057,12 +1003,62 @@ export function LayerBlurControls({
             />
             <NumberInput
               min={0}
-              max={100}
+              max={24}
               value={layer.blur || 8}
               onChange={(val) => onUpdate({ blur: val })}
               className="w-16 h-8 text-xs font-mono text-center"
             />
           </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function OverlayTintControls({
+  layer,
+  onUpdate,
+}: {
+  layer: Layer;
+  onUpdate: (data: Partial<Layer>) => void;
+}) {
+  const hasOverlay = !!layer.overlay_color;
+  return (
+    <div
+      data-onboarding="control-overlay-tint"
+      className="space-y-3 p-3 rounded-lg border border-border/50 bg-muted/20"
+    >
+      <div className="flex items-center justify-between">
+        <div>
+          <Label className="text-xs font-medium text-foreground">
+            Color Overlay
+          </Label>
+          <div className="text-[11px] text-muted-foreground">
+            Tint or darken image for text legibility
+          </div>
+        </div>
+        <Switch
+          checked={hasOverlay}
+          onCheckedChange={(checked) => {
+            if (checked) {
+              onUpdate({
+                overlay_color: layer.overlay_color || "rgba(0, 0, 0, 0.35)",
+              });
+            } else {
+              onUpdate({ overlay_color: undefined });
+            }
+          }}
+        />
+      </div>
+
+      {hasOverlay && (
+        <div className="pt-2 border-t border-border/40 space-y-1.5">
+          <Label className="text-xs text-muted-foreground">Overlay Color</Label>
+          <ColorInput
+            value={layer.overlay_color || "rgba(0, 0, 0, 0.35)"}
+            onChange={(overlay_color) => onUpdate({ overlay_color })}
+            placeholder="rgba(0, 0, 0, 0.35)"
+          />
         </div>
       )}
     </div>
@@ -1078,7 +1074,10 @@ export function TextOutlineControls({
 }) {
   const hasOutline = (layer.stroke_width || 0) > 0;
   return (
-    <div className="space-y-3 p-3 rounded-lg border border-border/50 bg-muted/20">
+    <div
+      data-onboarding="control-text-outline"
+      className="space-y-3 p-3 rounded-lg border border-border/50 bg-muted/20"
+    >
       <div className="flex items-center justify-between">
         <div>
           <Label className="text-xs font-medium text-foreground">
@@ -1121,7 +1120,7 @@ export function TextOutlineControls({
               <input
                 type="range"
                 min={1}
-                max={12}
+                max={8}
                 step={1}
                 value={layer.stroke_width || 2}
                 onChange={(e) =>
@@ -1131,7 +1130,7 @@ export function TextOutlineControls({
               />
               <NumberInput
                 min={0}
-                max={20}
+                max={8}
                 value={layer.stroke_width || 2}
                 onChange={(val) => onUpdate({ stroke_width: val })}
                 className="w-16 h-8 text-xs font-mono text-center"
@@ -1177,7 +1176,7 @@ export function FillSettings({
         );
 
   return (
-    <>
+    <div data-onboarding="control-fill" className="space-y-3">
       <div className="space-y-1.5">
         <Label className="text-xs text-muted-foreground">Fill Type</Label>
         <div className="grid grid-cols-2 gap-2">
@@ -1338,7 +1337,7 @@ export function FillSettings({
           </div>
         </div>
       )}
-    </>
+    </div>
   );
 }
 
@@ -1464,26 +1463,6 @@ export function TransformControls({
             </Button>
           </div>
         </div>
-      )}
-
-      {layer.type === "background" && (
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          className="w-full gap-1.5"
-          onClick={() =>
-            onUpdate({
-              x: 0,
-              y: 0,
-              width: canvasWidth,
-              height: canvasHeight,
-            })
-          }
-        >
-          <MaximizeIcon className="h-3.5 w-3.5" />
-          <span>Fit to Canvas</span>
-        </Button>
       )}
 
       <Label className="text-xs font-medium text-foreground block">

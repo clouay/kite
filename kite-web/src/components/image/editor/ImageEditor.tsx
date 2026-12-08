@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import ImageNav from "./ImageNav";
-import ImageMenu from "./ImageMenu";
+import ImageMenu, { ImageMenuTab } from "./ImageMenu";
 import ImageCanvas, { ImageCanvasApi } from "./ImageCanvas";
 import ImageMobileBottomBar from "./ImageMobileBottomBar";
 import {
@@ -22,6 +22,10 @@ import { toast } from "sonner";
 import { useUnsavedChangesWarning } from "@/lib/hooks/exit";
 import UnsavedChangesDialog from "@/components/common/UnsavedChangesDialog";
 import { setPhotoColorsAppId } from "@/lib/image/photoColors";
+import { shouldShowImageBetaNotice } from "@/lib/image/beta";
+import ImageBetaNoticeDialog from "../beta/ImageBetaNoticeDialog";
+import ImageOnboardingTour from "../onboarding/ImageOnboardingTour";
+import { OnboardingTrack } from "../onboarding/types";
 
 export default function ImageEditor() {
   const appId = useAppId();
@@ -45,6 +49,12 @@ export default function ImageEditor() {
   const [mobileAddOpen, setMobileAddOpen] = useState(false);
   const [mobileTemplatesOpen, setMobileTemplatesOpen] = useState(false);
   const [mobileSettingsOpen, setMobileSettingsOpen] = useState(false);
+  const [betaNoticeOpen, setBetaNoticeOpen] = useState(false);
+  const [onboardingPickerOpen, setOnboardingPickerOpen] = useState(false);
+  const [onboardingTrack, setOnboardingTrack] =
+    useState<OnboardingTrack | null>(null);
+  const [menuTab, setMenuTab] = useState<ImageMenuTab>("layers");
+  const [forceAdvancedOpen, setForceAdvancedOpen] = useState(false);
 
   const updateMutation = useImageTemplateUpdateMutation(appId, template.id);
 
@@ -52,6 +62,20 @@ export default function ImageEditor() {
     setPhotoColorsAppId(appId);
     return () => setPhotoColorsAppId(null);
   }, [appId]);
+
+  useEffect(() => {
+    if (shouldShowImageBetaNotice()) {
+      setBetaNoticeOpen(true);
+    }
+  }, []);
+
+  const openOnboarding = useCallback(() => {
+    setOnboardingPickerOpen(true);
+  }, []);
+
+  const openBetaNotice = useCallback(() => {
+    setBetaNoticeOpen(true);
+  }, []);
 
   // Resolves to whether the template was saved. apiRequest doesn't throw for
   // API errors, so the response has to be checked.
@@ -140,12 +164,18 @@ export default function ImageEditor() {
           isSaving={updateMutation.isPending}
           onSave={handleSave}
           onExit={handleExitRequest}
+          onOpenOnboarding={openOnboarding}
+          onOpenBetaNotice={openBetaNotice}
         />
 
         <div className="flex flex-auto min-h-0 overflow-hidden relative">
           <ImageMenu
             selectedLayerId={selectedLayerId}
             onSelectLayer={setSelectedLayerId}
+            activeTab={menuTab}
+            onTabChange={setMenuTab}
+            forceAdvancedOpen={forceAdvancedOpen}
+            onOpenOnboarding={openOnboarding}
           />
 
           <div className="flex-auto min-h-0 relative pb-14 md:pb-0">
@@ -217,13 +247,32 @@ export default function ImageEditor() {
           <ImageSettingsDrawer
             open={mobileSettingsOpen}
             onOpenChange={setMobileSettingsOpen}
-            onSwitchToCanvas={() => {
+            onOpenOnboarding={() => {
               setMobileSettingsOpen(false);
-              setSelectedLayerId("canvas");
-              setMobilePropsOpen(true);
+              openOnboarding();
+            }}
+            onOpenBetaNotice={() => {
+              setMobileSettingsOpen(false);
+              openBetaNotice();
             }}
           />
         </div>
+
+        <ImageBetaNoticeDialog
+          open={betaNoticeOpen}
+          onOpenChange={setBetaNoticeOpen}
+          onStartOnboarding={openOnboarding}
+        />
+
+        <ImageOnboardingTour
+          pickerOpen={onboardingPickerOpen}
+          onPickerOpenChange={setOnboardingPickerOpen}
+          activeTrack={onboardingTrack}
+          onTrackChange={setOnboardingTrack}
+          onSetMenuTab={setMenuTab}
+          onSelectLayer={setSelectedLayerId}
+          onSetForceAdvanced={setForceAdvancedOpen}
+        />
 
         <UnsavedChangesDialog
           open={unsavedDialogOpen}

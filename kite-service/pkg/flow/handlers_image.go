@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/kitecloud/kite/kite-service/pkg/eval"
 	"github.com/kitecloud/kite/kite-service/pkg/image"
 	"github.com/kitecloud/kite/kite-service/pkg/thing"
 )
@@ -28,6 +29,19 @@ const maxImagePlaceholders = 50
 // maxImageAttachmentBytes is the largest image the block sends, Discord
 // refuses bigger files from most bots.
 const maxImageAttachmentBytes = 8 * 1024 * 1024
+
+func isPhotoColorKey(key string) bool {
+	lower := strings.ToLower(strings.TrimSpace(key))
+	if strings.HasPrefix(lower, "photo.") || strings.HasPrefix(lower, "avatar.") {
+		return true
+	}
+	for _, suffix := range []string{".average", ".dominant", ".inverse", ".inverted", ".dominant_inverse", ".average_inverse", ".color"} {
+		if strings.HasSuffix(lower, suffix) {
+			return true
+		}
+	}
+	return false
+}
 
 func sanitizeJSONVariables(s string) string {
 	s = reEmptyJSONComma.ReplaceAllString(s, ": null,")
@@ -63,118 +77,7 @@ func executeActionImageGenerate(n *CompiledFlowNode, ctx *FlowContext) error {
 		}
 	}
 
-	// The template's sample data is only for previews in the editor, real
-	// images only show what the flow gives them.
-	vars := make(map[string]any)
-
-	setVar := func(k string, val any) {
-		if val == nil {
-			return
-		}
-		cleanK := strings.Trim(k, "{} ")
-		vars[k] = val
-		vars[cleanK] = val
-
-		// If val is a map (e.g. user or member object), unpack sub-properties
-		if m, ok := val.(map[string]any); ok {
-			for subK, subV := range m {
-				vars[cleanK+"."+subK] = subV
-				vars[cleanK+"_"+subK] = subV
-				if cleanK == "user" || cleanK == "member" || cleanK == "target_user" || cleanK == "target_member" {
-					vars[subK] = subV
-				}
-			}
-		}
-
-		// Alias mappings
-		if cleanK == "username" {
-			vars["user.username"] = val
-			vars["user_username"] = val
-		} else if cleanK == "user.username" || cleanK == "user_username" {
-			vars["username"] = val
-		}
-
-		if cleanK == "avatar" || cleanK == "avatar_url" {
-			vars["avatar"] = val
-			vars["avatar_url"] = val
-			vars["image_avatar"] = val
-			vars["user.avatar"] = val
-			vars["user.avatar_url"] = val
-			vars["user_avatar_url"] = val
-		} else if cleanK == "user.avatar" || cleanK == "user.avatar_url" || cleanK == "user_avatar_url" {
-			vars["avatar"] = val
-			vars["avatar_url"] = val
-			vars["image_avatar"] = val
-		}
-
-		if strings.HasSuffix(cleanK, "_url") {
-			root := strings.TrimSuffix(cleanK, "_url")
-			vars[root] = val
-		}
-		if strings.HasSuffix(cleanK, "_value") {
-			root := strings.TrimSuffix(cleanK, "_value")
-			vars[root] = val
-		}
-		if strings.HasSuffix(cleanK, "_label") {
-			root := strings.TrimSuffix(cleanK, "_label")
-			vars[root] = val
-		}
-	}
-
-	// Placeholders of the template that are Kite placeholders, like
-	// {{user.username}} or {{guild.name}}, are filled in from the flow. The
-	// variables of the block are set after, so they take precedence.
-	for _, key := range templatePlaceholders(&tmpl.Data) {
-		val, err := ctx.EvalTemplate("{{" + key + "}}")
-		if err != nil || val.IsNil() {
-			continue
-		}
-		// Placeholders that aren't Kite's can come back as they are written.
-		if s := val.String(); s != "" && !strings.Contains(s, "{{") {
-			setVar(key, s)
-		}
-	}
-
-	if n.Data.ImageVariables != "" {
-		var rawMap map[string]any
-		if err := json.Unmarshal([]byte(n.Data.ImageVariables), &rawMap); err == nil {
-			for _, k := range sortedImageVarKeys(rawMap) {
-				v := rawMap[k]
-				strVal, isString := v.(string)
-				if isString && strings.Contains(strVal, "{") {
-					evaluated, err := ctx.EvalTemplate(strVal)
-					if err == nil {
-						setVar(k, evaluated.String())
-					} else {
-						setVar(k, v)
-					}
-				} else {
-					setVar(k, v)
-				}
-			}
-		} else {
-			evaluated, err := ctx.EvalTemplateRaw(n.Data.ImageVariables)
-			if err == nil {
-				val := evaluated.JSONValue()
-				if m, ok := val.(map[string]any); ok {
-					for _, k := range sortedImageVarKeys(m) {
-						setVar(k, m[k])
-					}
-				} else {
-					rawStr := evaluated.String()
-					if rawStr != "" {
-						sanitized := sanitizeJSONVariables(rawStr)
-						var fallbackMap map[string]any
-						if err := json.Unmarshal([]byte(sanitized), &fallbackMap); err == nil {
-							for _, k := range sortedImageVarKeys(fallbackMap) {
-								setVar(k, fallbackMap[k])
-							}
-						}
-					}
-				}
-			}
-		}
-	}
+	vars := buildActionImageVars(n, ctx, &tmpl.Data)
 
 	// Rendering doesn't change the layers, the slice is copied so it never
 	// shares a backing array with the template if that ever changes.
@@ -214,6 +117,141 @@ func executeActionImageGenerate(n *CompiledFlowNode, ctx *FlowContext) error {
 
 	ctx.StoreNodeResult(n, thing.NewObject(resultMap))
 	return n.ExecuteChildren(ctx)
+}
+
+// buildActionImageVars resolves template auto-fill variables and block ImageVariables overrides.
+func buildActionImageVars(n *CompiledFlowNode, ctx *FlowContext, tmplData *image.ImageData) map[string]any {
+	// The template's sample data is only for previews in the editor, real
+	// images only show what the flow gives them.
+	vars := make(map[string]any)
+
+	setVar := func(k string, val any) {
+		if val == nil {
+			return
+		}
+		cleanK := strings.Trim(k, "{} ")
+		vars[k] = val
+		vars[cleanK] = val
+
+		// If val is a map (e.g. user or member object), unpack sub-properties under cleanK
+		if m, ok := val.(map[string]any); ok {
+			for subK, subV := range m {
+				vars[cleanK+"."+subK] = subV
+				vars[cleanK+"_"+subK] = subV
+			}
+		}
+
+		// Paired alias syncing for shorthand image URLs
+		if cleanK == "user.avatar" {
+			vars["user.avatar_url"] = val
+		} else if cleanK == "user.avatar_url" {
+			vars["user.avatar"] = val
+		} else if cleanK == "guild.icon" {
+			vars["guild.icon_url"] = val
+		} else if cleanK == "guild.icon_url" {
+			vars["guild.icon"] = val
+		}
+	}
+
+	// Placeholders of the template that are Kite placeholders, like
+	// {{user.username}} or {{guild.name}}, are filled in from the flow. The
+	// variables of the block are set after, so they take precedence.
+	if tmplData != nil {
+		for _, key := range templatePlaceholders(tmplData) {
+			if isPhotoColorKey(key) {
+				continue
+			}
+			candidates := []string{key}
+			switch strings.TrimSpace(key) {
+			case "user.avatar":
+				candidates = []string{"user.avatar_url", "user.avatar"}
+			case "guild.icon":
+				candidates = []string{"guild.icon_url", "guild.icon"}
+			}
+			for _, cand := range candidates {
+				val, err := ctx.EvalTemplate("{{" + cand + "}}")
+				if err != nil || val.IsNil() {
+					continue
+				}
+				// Placeholders that aren't Kite's can come back as they are written.
+				if s := val.String(); s != "" && !strings.Contains(s, "{{") {
+					setVar(key, s)
+					break
+				}
+			}
+		}
+	}
+
+	if n.Data.ImageVariables != "" {
+		var rawMap map[string]any
+		if err := json.Unmarshal([]byte(n.Data.ImageVariables), &rawMap); err == nil {
+			for _, k := range sortedImageVarKeys(rawMap) {
+				v := rawMap[k]
+				cleanK := strings.Trim(k, "{} ")
+				strVal, isString := v.(string)
+				if isString {
+					if strings.TrimSpace(strVal) == "" {
+						if existing, exists := vars[cleanK]; exists && existing != nil && fmt.Sprint(existing) != "" {
+							continue
+						}
+					}
+					if strings.Contains(strVal, "{") {
+						evaluated, err := ctx.EvalTemplate(strVal)
+						if err == nil {
+							if evaluated.Type == thing.TypeArray || evaluated.Type == thing.TypeObject || evaluated.Type == thing.TypeAny {
+								if raw, marshalErr := eval.ThingJSON(evaluated); marshalErr == nil {
+									var decoded any
+									if unmarshalErr := json.Unmarshal(raw, &decoded); unmarshalErr == nil {
+										switch decoded.(type) {
+										case []any, map[string]any:
+											setVar(k, decoded)
+											continue
+										}
+									}
+								}
+							}
+							s := evaluated.String()
+							if strings.TrimSpace(s) == "" {
+								if existing, exists := vars[cleanK]; exists && existing != nil && fmt.Sprint(existing) != "" {
+									continue
+								}
+							}
+							setVar(k, s)
+						} else {
+							setVar(k, v)
+						}
+					} else {
+						setVar(k, v)
+					}
+				} else {
+					setVar(k, v)
+				}
+			}
+		} else {
+			evaluated, err := ctx.EvalTemplateRaw(n.Data.ImageVariables)
+			if err == nil {
+				val := evaluated.JSONValue()
+				if m, ok := val.(map[string]any); ok {
+					for _, k := range sortedImageVarKeys(m) {
+						setVar(k, m[k])
+					}
+				} else {
+					rawStr := evaluated.String()
+					if rawStr != "" {
+						sanitized := sanitizeJSONVariables(rawStr)
+						var fallbackMap map[string]any
+						if err := json.Unmarshal([]byte(sanitized), &fallbackMap); err == nil {
+							for _, k := range sortedImageVarKeys(fallbackMap) {
+								setVar(k, fallbackMap[k])
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+
+	return vars
 }
 
 // templatePlaceholders returns the {{placeholders}} the layers of a template

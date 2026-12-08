@@ -33,6 +33,7 @@ import { Layer } from "@/lib/types/image.gen";
 import { ImageTemplate } from "@/lib/types/wire.gen";
 import { interpolateTemplate } from "@/lib/image/interpolate";
 import ImageContextMenu from "./ImageContextMenu";
+import ImageDrawOverlay from "./ImageDrawOverlay";
 import { cn } from "@/lib/utils";
 import { getLayerDefinition } from "./layers";
 
@@ -534,6 +535,7 @@ function InnerImageCanvas({ apiRef, onLayerTap }: ImageCanvasProps) {
   const beginAction = useImageEditorStore((s) => s.beginAction);
   const endAction = useImageEditorStore((s) => s.endAction);
   const template = useImageEditorStore((s) => s.template);
+  const drawSessionActive = useImageEditorStore((s) => s.drawSession.active);
 
   const editorPreferences = useImageEditorStore((s) => s.editorPreferences);
 
@@ -898,7 +900,10 @@ function InnerImageCanvas({ apiRef, onLayerTap }: ImageCanvasProps) {
     <ImageContextMenu
       onFitView={() => fitView({ padding: 0.2, duration: 200 })}
     >
-      <div className="w-full h-full relative flex-1">
+      <div
+        data-onboarding="canvas-viewport"
+        className="w-full h-full relative flex-1"
+      >
         <ReactFlow
           nodes={nodes}
           nodeTypes={nodeTypes}
@@ -909,7 +914,9 @@ function InnerImageCanvas({ apiRef, onLayerTap }: ImageCanvasProps) {
           onNodeDrag={handleNodeDrag}
           onNodeDragStop={handleNodeDragStop}
           onNodesDelete={handleNodesDelete}
-          deleteKeyCode={["Backspace", "Delete"]}
+          nodesDraggable={!drawSessionActive}
+          panOnDrag={!drawSessionActive}
+          deleteKeyCode={drawSessionActive ? null : ["Backspace", "Delete"]}
           multiSelectionKeyCode={null}
           colorMode={theme === "dark" ? "dark" : "light"}
           defaultViewport={{ x: 60, y: 60, zoom: 0.8 }}
@@ -923,6 +930,7 @@ function InnerImageCanvas({ apiRef, onLayerTap }: ImageCanvasProps) {
           proOptions={{ hideAttribution: true }}
         >
           <Controls
+            data-onboarding="canvas-controls"
             showInteractive={false}
             position="bottom-right"
             className="scale-110 !hidden md:!flex"
@@ -961,6 +969,7 @@ function InnerImageCanvas({ apiRef, onLayerTap }: ImageCanvasProps) {
             />
           )}
         </ReactFlow>
+        <ImageDrawOverlay />
       </div>
     </ImageContextMenu>
   );

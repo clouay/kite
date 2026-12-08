@@ -36,12 +36,24 @@ func TestInterpolateKeepsUnknownBraces(t *testing.T) {
 
 // Lookups that scan the variables pick the same one on every render.
 func TestResolveLayerValueIsStable(t *testing.T) {
-	layer := Layer{ID: "layer-1", Name: "username", Type: LayerTypeText, Content: "{{username}}"}
-	vars := map[string]any{"target_user.username": "target", "user.username": "user"}
+	layer := Layer{ID: "player_name", Name: "Player Name", Type: LayerTypeText, Content: "Default"}
+	vars := map[string]any{"long_card.player_name.text": "long", "card.player_name.text": "short"}
 	for i := 0; i < 50; i++ {
-		if got := resolveLayerValue(layer, "content", layer.Content, vars); got != "user" {
-			t.Fatalf("run %d: got %q, want %q", i, got, "user")
+		if got := resolveLayerValue(layer, "content", layer.Content, vars); got != "short" {
+			t.Fatalf("run %d: got %q, want %q", i, got, "short")
 		}
+	}
+}
+
+func TestResolveLayerValueSkipsExplicitPlaceholders(t *testing.T) {
+	layer := Layer{ID: "layer-1", Name: "username", Type: LayerTypeText, Content: "{{user_2}}"}
+	vars := map[string]any{"layer-1": "hijack", "user.username": "user", "user_2": "Alice"}
+	got := resolveLayerValue(layer, "content", layer.Content, vars)
+	if got != "{{user_2}}" {
+		t.Fatalf("got %q, want %q", got, "{{user_2}}")
+	}
+	if interpolated := interpolateString(got, vars); interpolated != "Alice" {
+		t.Fatalf("interpolated got %q, want %q", interpolated, "Alice")
 	}
 }
 

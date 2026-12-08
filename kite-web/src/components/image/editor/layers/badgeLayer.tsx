@@ -1,6 +1,15 @@
 import React from "react";
+import env from "@/lib/env/client";
 import { TagIcon } from "lucide-react";
 import { Label } from "@/components/ui/label";
+import { NumberInput } from "@/components/ui/number-input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import {
   interpolateTemplate,
   resolveLayerValueClient,
@@ -10,7 +19,7 @@ import { ColorInput } from "../ColorPicker";
 import {
   BorderControls,
   CornerRadiusControl,
-  ShadowControls,
+  FontSelect,
   VariableFieldInput,
 } from "./sharedControls";
 import {
@@ -39,9 +48,6 @@ function BadgeCanvas({ layer, sampleData, resolveColor }: LayerRenderProps) {
         borderWidth: `${layer.border_width || 0}px`,
         borderColor: resolveColor(layer.border_color, "transparent"),
         borderStyle: layer.border_width ? "solid" : "none",
-        boxShadow: layer.shadow_color
-          ? `0 0 ${layer.shadow_blur || 10}px ${layer.shadow_color}`
-          : undefined,
       }}
     >
       {interpolateTemplate(lblRaw, sampleData)}
@@ -61,6 +67,27 @@ function BadgeSettings({ layer, onUpdate }: LayerInspectorProps) {
           defaultSampleValue="VIP"
           placeholder="VIP or {{rank}}"
         />
+      </div>
+
+      <div className="grid grid-cols-2 gap-3">
+        <div className="space-y-1.5">
+          <Label className="text-xs text-muted-foreground">Font</Label>
+          <FontSelect
+            value={layer.font_family || "inherit"}
+            onChange={(font_family) => onUpdate({ font_family })}
+          />
+        </div>
+        <div className="space-y-1.5">
+          <Label className="text-xs text-muted-foreground">
+            Font Size (px)
+          </Label>
+          <NumberInput
+            min={8}
+            max={96}
+            value={layer.font_size || 12}
+            onChange={(font_size) => onUpdate({ font_size })}
+          />
+        </div>
       </div>
 
       <div className="grid grid-cols-2 gap-3">
@@ -88,15 +115,30 @@ function BadgeSettings({ layer, onUpdate }: LayerInspectorProps) {
         onChange={(border_radius) => onUpdate({ border_radius })}
         max={40}
       />
+
+      <BorderControls layer={layer} onUpdate={onUpdate} />
     </div>
   );
 }
 
 function BadgeAdvancedSettings({ layer, onUpdate }: LayerInspectorProps) {
   return (
-    <div className="space-y-3">
-      <BorderControls layer={layer} onUpdate={onUpdate} />
-      <ShadowControls layer={layer} onUpdate={onUpdate} />
+    <div className="space-y-1.5">
+      <Label className="text-xs text-muted-foreground">Font Weight</Label>
+      <Select
+        value={layer.font_weight || "bold"}
+        onValueChange={(font_weight) => onUpdate({ font_weight })}
+      >
+        <SelectTrigger>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="normal">Regular</SelectItem>
+          <SelectItem value="500">Medium</SelectItem>
+          <SelectItem value="600">Semibold</SelectItem>
+          <SelectItem value="bold">Bold</SelectItem>
+        </SelectContent>
+      </Select>
     </div>
   );
 }
@@ -107,7 +149,7 @@ export const badgeLayerDefinition: LayerDefinition = {
     title: "Badge Layer",
     description:
       "Compact pill or badge container for ranks, status labels, or counters.",
-    docsPage: "https://docs.kitebot.io/image-generation/layers#badge",
+    docsPage: `${env.NEXT_PUBLIC_DOCS_LINK}/image-generation/layers/badge-layer`,
   },
   defaultFieldName: "label",
   getVisual: () => ({ icon: TagIcon, color: "#ec4899" }),
@@ -115,9 +157,9 @@ export const badgeLayerDefinition: LayerDefinition = {
   presets: [
     {
       id: "badge",
-      section: "Components & Dynamic",
+      section: "Dynamic Components",
       title: "Badge",
-      description: "Rounded pill tag for roles or rank.",
+      description: "Rounded pill tag for ranks, roles, or labels.",
       icon: TagIcon,
       color: "#ec4899",
       create: ({ x, y }) => ({

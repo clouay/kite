@@ -6,6 +6,7 @@ import {
   DrawerDescription,
   DrawerTitle,
 } from "@/components/ui/drawer";
+import { IMAGE_EDITOR_BETA } from "@/lib/image/beta";
 import { XIcon } from "lucide-react";
 import {
   AddLayerTab,
@@ -102,6 +103,7 @@ export function ImageAddLayerDrawer({
               onLayerAdded(id);
               onOpenChange(false);
             }}
+            onStartDraw={() => onOpenChange(false)}
           />
         </div>
       </DrawerContent>
@@ -178,11 +180,13 @@ export function ImageTemplatesDrawer({
 export function ImageSettingsDrawer({
   open,
   onOpenChange,
-  onSwitchToCanvas,
+  onOpenOnboarding,
+  onOpenBetaNotice,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onSwitchToCanvas: () => void;
+  onOpenOnboarding?: () => void;
+  onOpenBetaNotice?: () => void;
 }) {
   return (
     <Drawer open={open} onOpenChange={onOpenChange}>
@@ -192,8 +196,34 @@ export function ImageSettingsDrawer({
           description="Configure workspace guides, snapping, and grid styling."
         />
         <div className="flex-1 min-h-0 overflow-hidden">
-          <SettingsTab hideHeader onSwitchToCanvas={onSwitchToCanvas} />
+          <SettingsTab hideHeader />
         </div>
+        {(onOpenOnboarding || (IMAGE_EDITOR_BETA && onOpenBetaNotice)) && (
+          <div className="px-4 py-3 border-t border-border/60 flex-none flex flex-col gap-2">
+            {onOpenOnboarding && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="w-full"
+                onClick={onOpenOnboarding}
+              >
+                Editor walkthrough
+              </Button>
+            )}
+            {IMAGE_EDITOR_BETA && onOpenBetaNotice && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="w-full text-muted-foreground"
+                onClick={onOpenBetaNotice}
+              >
+                Beta status
+              </Button>
+            )}
+          </div>
+        )}
       </DrawerContent>
     </Drawer>
   );

@@ -43,7 +43,10 @@ const (
 	// it renders with what it has after that.
 	renderFetchTimeout = 10 * time.Second
 	// maxFontSize bounds text sizes, newFontFace caps them at the same size.
-	maxFontSize = 400
+	maxFontSize        = 400
+	maxDrawStrokes     = 200
+	maxPointsPerStroke = 1000
+	maxLineStrokeWidth = 40.0
 )
 
 var (
@@ -342,18 +345,48 @@ func usesPhotoColors(data *ImageData) bool {
 	return photoColorRegex.Match(raw)
 }
 
-// imageLayerURLs returns the URL each image layer shows.
+// imageLayerURLs returns the URL each image layer shows, including repeater row avatars.
 func imageLayerURLs(layers []Layer, vars map[string]any) []string {
 	var urls []string
 	for _, layer := range layers {
-		if layer.Type != LayerTypeImage {
-			continue
+		switch layer.Type {
+		case LayerTypeImage:
+			imgURL := interpolateString(resolveLayerValue(layer, "image_url", layer.ImageURL, vars), vars)
+			if imgURL == "" {
+				imgURL = DefaultPlaceholderPhoto
+			}
+			urls = append(urls, imgURL)
+		case LayerTypeRepeater:
+			if layer.ItemTemplate != nil && !layer.ItemTemplate.ShowAvatar {
+				continue
+			}
+			itemsExpr := resolveLayerValue(layer, "items", layer.ItemsExpression, vars)
+			items := resolveArrayVar(itemsExpr, vars)
+			maxItems := layer.MaxItems
+			if maxItems <= 0 {
+				maxItems = 10
+			}
+			if maxItems > 25 {
+				maxItems = 25
+			}
+			if len(items) > maxItems {
+				items = items[:maxItems]
+			}
+			avatarField := "avatar"
+			if layer.ItemTemplate != nil && layer.ItemTemplate.AvatarField != "" {
+				avatarField = layer.ItemTemplate.AvatarField
+			}
+			for _, item := range items {
+				if itemMap, ok := item.(map[string]any); ok {
+					if raw, exists := itemMap[avatarField]; exists && raw != nil {
+						u := strings.TrimSpace(fmt.Sprint(raw))
+						if u != "" && u != "<nil>" {
+							urls = append(urls, u)
+						}
+					}
+				}
+			}
 		}
-		imgURL := interpolateString(resolveLayerValue(layer, "image_url", layer.ImageURL, vars), vars)
-		if imgURL == "" {
-			imgURL = DefaultPlaceholderPhoto
-		}
-		urls = append(urls, imgURL)
 	}
 	return urls
 }
@@ -822,6 +855,8 @@ func init() {
 	RegisterLayerRenderer(string(LayerTypeProgressBar), renderProgressBarLayerPNG)
 	RegisterLayerRenderer(string(LayerTypeBadge), renderBadgeLayerPNG)
 	RegisterLayerRenderer(string(LayerTypeRepeater), renderRepeaterLayerPNG)
+	RegisterLayerRenderer(string(LayerTypeLine), renderLineLayerPNG)
+	RegisterLayerRenderer(string(LayerTypeDraw), renderDrawLayerPNG)
 }
 
 func renderLayerPNG(f *imageFetcher, dc *gg.Context, layer Layer, vars map[string]any, offsetX, offsetY float64, idx int) {
@@ -873,6 +908,7 @@ func renderShapeLayerPNG(ctx *LayerRenderContext) {
 		if sc == "" {
 			sc = "rgba(0,0,0,0.45)"
 		}
+		sc = interpolateString(sc, vars)
 		blurSteps := 3
 		maxSpread := math.Min(16, math.Max(2, layer.ShadowBlur*0.5))
 		for s := blurSteps; s >= 1; s-- {
@@ -1157,6 +1193,7 @@ func renderImageLayerPNG(ctx *LayerRenderContext) {
 		if sc == "" {
 			sc = "rgba(0,0,0,0.45)"
 		}
+		sc = interpolateString(sc, vars)
 		if isSilhouetteShadow {
 			shadowCol := parseColor(sc, opacity*0.6)
 			shadowSil := makeSilhouette(img, shadowCol)
@@ -1338,7 +1375,7 @@ func renderProgressBarLayerPNG(ctx *LayerRenderContext) {
 		// Draw fill
 		if fillW > 0 {
 			fillR := clampRadius(layer.BorderRadius, fillW, layer.Height)
-			useGradient := (layer.FillType == "gradient" || layer.FillType == "linear-gradient") && layer.FillGradient != nil && len(layer.FillGradient.Stops) >= 2
+			useGradient := (layer.FillType == "gradient" || layer.FillType == "linear-gradient" || (layer.FillType == "" && layer.FillGradient != nil && len(layer.FillGradient.Stops) >= 2)) && layer.FillType != "solid"
 			if useGradient {
 				if pat := createLinearGradient(x, y, fillW, layer.Height, layer.FillGradient, vars, opacity); pat != nil {
 					dc.SetFillStyle(pat)
@@ -1439,6 +1476,26 @@ func renderBadgeLayerPNG(ctx *LayerRenderContext) {
 	drawCSSSingleLine(dc, badgeFace, label, x+layer.Width/2, y+layer.Height/2, 0.5)
 }
 
+func truncateSingleLine(face font.Face, text string, maxWidth float64) string {
+	if text == "" || maxWidth <= 10 || measureTextWidth(face, text) <= maxWidth {
+		return text
+	}
+	runes := []rune(text)
+	lo, hi := 1, len(runes)-1
+	best := "…"
+	for lo <= hi {
+		mid := (lo + hi) / 2
+		candidate := string(runes[:mid]) + "…"
+		if measureTextWidth(face, candidate) <= maxWidth {
+			best = candidate
+			lo = mid + 1
+		} else {
+			hi = mid - 1
+		}
+	}
+	return best
+}
+
 func renderRepeaterLayerPNG(ctx *LayerRenderContext) {
 	f, dc, layer, vars, x, y, opacity := ctx.Fetcher, ctx.DC, ctx.Layer, ctx.Vars, ctx.X, ctx.Y, ctx.Opacity
 
@@ -1465,6 +1522,10 @@ func renderRepeaterLayerPNG(ctx *LayerRenderContext) {
 	if itemH <= 0 {
 		itemH = 40
 	}
+	rowFontSize := layer.FontSize
+	if rowFontSize <= 0 {
+		rowFontSize = 12
+	}
 	curX := x
 	curY := y
 
@@ -1484,6 +1545,19 @@ func renderRepeaterLayerPNG(ctx *LayerRenderContext) {
 
 		if layer.ItemTemplate != nil {
 			tpl := layer.ItemTemplate
+			nameField := tpl.NameField
+			if nameField == "" {
+				nameField = "name"
+			}
+			scoreField := tpl.ScoreField
+			if scoreField == "" {
+				scoreField = "score"
+			}
+			avatarField := tpl.AvatarField
+			if avatarField == "" {
+				avatarField = "avatar"
+			}
+
 			rowBg := tpl.RowBackgroundColor
 			if rIdx%2 == 1 && tpl.AlternateRowColor != "" {
 				rowBg = tpl.AlternateRowColor
@@ -1504,69 +1578,86 @@ func renderRepeaterLayerPNG(ctx *LayerRenderContext) {
 					rCol = "#949ba4"
 				}
 				rCol = interpolateString(rCol, itemVars)
-				rankFace := newFontFace(layer.FontFamily, true, false, 12)
+				rankFace := newFontFace(layer.FontFamily, true, false, rowFontSize)
 				dc.SetFontFace(rankFace)
 				dc.SetColor(parseColor(rCol, opacity))
 				drawCSSSingleLine(dc, rankFace, fmt.Sprintf("#%d", rIdx+1), innerX, centerY, 0)
-				innerX += 32
+				innerX += math.Max(32, rowFontSize*2.4)
 			}
 
 			if tpl.ShowAvatar {
+				avSize := math.Min(28.0, math.Max(16.0, itemH-10))
 				avatarURL := ""
-				if tpl.AvatarField != "" {
-					avatarURL = fmt.Sprint(itemVars[tpl.AvatarField])
+				if v, ok := itemVars[avatarField]; ok && v != nil {
+					avatarURL = strings.TrimSpace(fmt.Sprint(v))
 				}
+				var avImg image.Image
 				if avatarURL != "" && avatarURL != "<nil>" {
-					avImg := f.get(avatarURL)
-					if avImg != nil {
-						avSize := 28.0
-						avY := curY + (itemH-avSize)/2
-						dc.Push()
-						dc.DrawRoundedRectangle(innerX, avY, avSize, avSize, avSize/2)
-						dc.Clip()
-						sb := avImg.Bounds()
-						if sb.Dx() > 0 && sb.Dy() > 0 {
-							dc.Translate(innerX, avY)
-							dc.Scale(avSize/float64(sb.Dx()), avSize/float64(sb.Dy()))
-							dc.DrawImage(avImg, 0, 0)
-						}
-						dc.Pop()
-						dc.ResetClip()
+					avImg = f.get(avatarURL)
+				}
+				if avImg == nil {
+					avImg = f.get(DefaultPlaceholderPhoto)
+				}
+				if avImg != nil {
+					avY := curY + (itemH-avSize)/2
+					dc.Push()
+					dc.DrawRoundedRectangle(innerX, avY, avSize, avSize, avSize/2)
+					dc.Clip()
+					sb := avImg.Bounds()
+					if sb.Dx() > 0 && sb.Dy() > 0 {
+						dc.Translate(innerX, avY)
+						dc.Scale(avSize/float64(sb.Dx()), avSize/float64(sb.Dy()))
+						dc.DrawImage(avImg, 0, 0)
 					}
+					dc.Pop()
+					dc.ResetClip()
 				}
-				innerX += 36
-			}
-
-			nameVal := ""
-			if tpl.NameField != "" {
-				nameVal = fmt.Sprint(itemVars[tpl.NameField])
-			}
-			if nameVal != "" && nameVal != "<nil>" {
-				nCol := tpl.NameColor
-				if nCol == "" {
-					nCol = "#ffffff"
-				}
-				nCol = interpolateString(nCol, itemVars)
-				nameFace := newFontFace(layer.FontFamily, true, false, 12)
-				dc.SetFontFace(nameFace)
-				dc.SetColor(parseColor(nCol, opacity))
-				drawCSSSingleLine(dc, nameFace, nameVal, innerX, centerY, 0)
+				innerX += avSize + 10
 			}
 
 			scoreVal := ""
-			if tpl.ScoreField != "" {
-				scoreVal = fmt.Sprint(itemVars[tpl.ScoreField])
+			if v, ok := itemVars[scoreField]; ok && v != nil {
+				s := fmt.Sprint(v)
+				if s != "" && s != "<nil>" {
+					scoreVal = s
+				}
 			}
-			if scoreVal != "" && scoreVal != "<nil>" {
+			var scoreW float64
+			scoreFace := newFontFace(layer.FontFamily, true, false, rowFontSize)
+			if scoreVal != "" {
+				scoreW = measureTextWidth(scoreFace, scoreVal)
 				sCol := tpl.ScoreColor
 				if sCol == "" {
 					sCol = "#5865F2"
 				}
 				sCol = interpolateString(sCol, itemVars)
-				scoreFace := newFontFace(layer.FontFamily, true, false, 12)
 				dc.SetFontFace(scoreFace)
 				dc.SetColor(parseColor(sCol, opacity))
 				drawCSSSingleLine(dc, scoreFace, scoreVal, curX+layer.Width-12, centerY, 1.0)
+			}
+
+			nameVal := ""
+			if v, ok := itemVars[nameField]; ok && v != nil {
+				s := fmt.Sprint(v)
+				if s != "" && s != "<nil>" {
+					nameVal = s
+				}
+			}
+			if nameVal != "" {
+				nCol := tpl.NameColor
+				if nCol == "" {
+					nCol = "#ffffff"
+				}
+				nCol = interpolateString(nCol, itemVars)
+				nameFace := newFontFace(layer.FontFamily, true, false, rowFontSize)
+				maxNameW := (curX + layer.Width - 12) - innerX
+				if scoreW > 0 {
+					maxNameW -= scoreW + 12
+				}
+				nameVal = truncateSingleLine(nameFace, nameVal, maxNameW)
+				dc.SetFontFace(nameFace)
+				dc.SetColor(parseColor(nCol, opacity))
+				drawCSSSingleLine(dc, nameFace, nameVal, innerX, centerY, 0)
 			}
 		}
 
@@ -1810,4 +1901,362 @@ func parseInt(s string, fallback int) int {
 		return fallback
 	}
 	return i
+}
+
+func applyLineCapAndDash(dc *gg.Context, lineCap, dashStyle string, strokeWidth float64) {
+	dc.SetLineJoinRound()
+	switch strings.ToLower(strings.TrimSpace(lineCap)) {
+	case "butt":
+		dc.SetLineCapButt()
+	case "square":
+		dc.SetLineCapSquare()
+	default:
+		dc.SetLineCapRound()
+	}
+
+	switch strings.ToLower(strings.TrimSpace(dashStyle)) {
+	case "dashed":
+		dc.SetDash(strokeWidth*3, strokeWidth*2)
+	case "dotted":
+		if strings.EqualFold(strings.TrimSpace(lineCap), "butt") || strings.EqualFold(strings.TrimSpace(lineCap), "square") {
+			dc.SetDash(strokeWidth, strokeWidth*1.5)
+		} else {
+			dc.SetDash(math.Max(1, strokeWidth*0.2), strokeWidth*2)
+		}
+	default:
+		dc.SetDash()
+	}
+}
+
+func tracePolylinePath(dc *gg.Context, pts []Point, smooth bool) {
+	if len(pts) < 2 {
+		return
+	}
+	dc.MoveTo(pts[0].X, pts[0].Y)
+	if !smooth || len(pts) == 2 {
+		for i := 1; i < len(pts); i++ {
+			dc.LineTo(pts[i].X, pts[i].Y)
+		}
+		return
+	}
+	for i := 1; i < len(pts)-1; i++ {
+		midX := (pts[i].X + pts[i+1].X) / 2
+		midY := (pts[i].Y + pts[i+1].Y) / 2
+		dc.QuadraticTo(pts[i].X, pts[i].Y, midX, midY)
+	}
+	last := pts[len(pts)-1]
+	dc.LineTo(last.X, last.Y)
+}
+
+func drawLineMarker(dc *gg.Context, tip Point, angle float64, marker string, strokeWidth float64) {
+	m := strings.ToLower(strings.TrimSpace(marker))
+	if m == "" || m == "none" {
+		return
+	}
+	size := math.Max(8, strokeWidth*2.8)
+	switch m {
+	case "arrow":
+		const wingAngle = 2.61799387799 // 150 deg
+		dc.MoveTo(tip.X, tip.Y)
+		dc.LineTo(tip.X+size*math.Cos(angle+wingAngle), tip.Y+size*math.Sin(angle+wingAngle))
+		dc.LineTo(tip.X+size*math.Cos(angle-wingAngle), tip.Y+size*math.Sin(angle-wingAngle))
+		dc.ClosePath()
+		dc.Fill()
+	case "circle":
+		dc.DrawCircle(tip.X, tip.Y, size*0.4)
+		dc.Fill()
+	case "diamond":
+		halfLen := size * 0.55
+		halfW := size * 0.35
+		cosA, sinA := math.Cos(angle), math.Sin(angle)
+		nx, ny := -sinA, cosA
+		front := Point{X: tip.X + halfLen*cosA, Y: tip.Y + halfLen*sinA}
+		back := Point{X: tip.X - halfLen*cosA, Y: tip.Y - halfLen*sinA}
+		top := Point{X: tip.X + halfW*nx, Y: tip.Y + halfW*ny}
+		bottom := Point{X: tip.X - halfW*nx, Y: tip.Y - halfW*ny}
+		dc.MoveTo(front.X, front.Y)
+		dc.LineTo(top.X, top.Y)
+		dc.LineTo(back.X, back.Y)
+		dc.LineTo(bottom.X, bottom.Y)
+		dc.ClosePath()
+		dc.Fill()
+	}
+}
+
+func shortenLineSegment(p0, p1 Point, trimStart, trimEnd float64) (Point, Point) {
+	dx := p1.X - p0.X
+	dy := p1.Y - p0.Y
+	dist := math.Hypot(dx, dy)
+	if dist <= 1e-6 || dist <= trimStart+trimEnd {
+		return p0, p1
+	}
+	ux, uy := dx/dist, dy/dist
+	return Point{X: p0.X + ux*trimStart, Y: p0.Y + uy*trimStart},
+		Point{X: p1.X - ux*trimEnd, Y: p1.Y - uy*trimEnd}
+}
+
+func renderLineLayerPNG(ctx *LayerRenderContext) {
+	dc, layer, vars, x, y, opacity := ctx.DC, ctx.Layer, ctx.Vars, ctx.X, ctx.Y, ctx.Opacity
+	w, h := layer.Width, layer.Height
+	if w <= 0 {
+		w = 1
+	}
+	if h <= 0 {
+		h = 1
+	}
+
+	colStr := interpolateString(layer.Color, vars)
+	if strings.TrimSpace(colStr) == "" || strings.HasPrefix(colStr, "{{") {
+		colStr = "#ffffff"
+	}
+
+	sw := layer.StrokeWidth
+	if sw <= 0 {
+		sw = 4
+	}
+	if sw > maxLineStrokeWidth {
+		sw = maxLineStrokeWidth
+	}
+
+	lineType := strings.ToLower(strings.TrimSpace(layer.LineType))
+	if lineType == "" {
+		lineType = "straight"
+	}
+	smooth := layer.Smooth == nil || *layer.Smooth
+
+	pts := make([]Point, 0, len(layer.Points))
+	for i, p := range layer.Points {
+		if i >= maxPointsPerStroke {
+			break
+		}
+		pts = append(pts, Point{X: x + p.X*w, Y: y + p.Y*h})
+	}
+	if len(pts) < 2 {
+		pts = []Point{
+			{X: x, Y: y + h/2},
+			{X: x + w, Y: y + h/2},
+		}
+	}
+
+	p0 := pts[0]
+	p1 := pts[len(pts)-1]
+	markerSize := math.Max(8, sw*2.8)
+	trimStart := 0.0
+	if strings.EqualFold(strings.TrimSpace(layer.StartCap), "arrow") {
+		trimStart = markerSize * 0.5
+	}
+	trimEnd := 0.0
+	if strings.EqualFold(strings.TrimSpace(layer.EndCap), "arrow") {
+		trimEnd = markerSize * 0.5
+	}
+
+	var startTip, endTip Point
+	var startAngle, endAngle float64
+	var ctrl Point
+	var elbowPts []Point
+
+	switch lineType {
+	case "curved":
+		curve := layer.Curve
+		if curve == 0 {
+			curve = 35
+		}
+		if curve < -100 {
+			curve = -100
+		}
+		if curve > 100 {
+			curve = 100
+		}
+		dx, dy := p1.X-p0.X, p1.Y-p0.Y
+		dist := math.Hypot(dx, dy)
+		mid := Point{X: (p0.X + p1.X) / 2, Y: (p0.Y + p1.Y) / 2}
+		if dist > 1e-6 {
+			nx, ny := -dy/dist, dx/dist
+			bend := (curve / 100.0) * (dist * 0.4)
+			ctrl = Point{X: mid.X + nx*bend, Y: mid.Y + ny*bend}
+		} else {
+			ctrl = mid
+		}
+		startTip = p0
+		endTip = p1
+		startAngle = math.Atan2(p0.Y-ctrl.Y, p0.X-ctrl.X)
+		endAngle = math.Atan2(p1.Y-ctrl.Y, p1.X-ctrl.X)
+	case "elbow":
+		midX := (p0.X + p1.X) / 2
+		elbowPts = []Point{p0, {X: midX, Y: p0.Y}, {X: midX, Y: p1.Y}, p1}
+		startTip = p0
+		endTip = p1
+		startAngle = math.Atan2(p0.Y-p0.Y, p0.X-midX)
+		if math.Abs(p0.X-midX) < 1e-6 {
+			startAngle = math.Atan2(p0.Y-p1.Y, 0)
+		}
+		endAngle = math.Atan2(p1.Y-p1.Y, p1.X-midX)
+		if math.Abs(p1.X-midX) < 1e-6 {
+			endAngle = math.Atan2(p1.Y-p0.Y, 0)
+		}
+	case "freeform":
+		startTip = pts[0]
+		endTip = pts[len(pts)-1]
+		startAngle = math.Atan2(pts[0].Y-pts[1].Y, pts[0].X-pts[1].X)
+		endAngle = math.Atan2(pts[len(pts)-1].Y-pts[len(pts)-2].Y, pts[len(pts)-1].X-pts[len(pts)-2].X)
+	default: // "straight"
+		startTip = p0
+		endTip = p1
+		startAngle = math.Atan2(p0.Y-p1.Y, p0.X-p1.X)
+		endAngle = math.Atan2(p1.Y-p0.Y, p1.X-p0.X)
+	}
+
+	tracePath := func() {
+		switch lineType {
+		case "curved":
+			sp0, sp1 := shortenLineSegment(p0, ctrl, trimStart, 0)
+			_, ep1 := shortenLineSegment(ctrl, p1, 0, trimEnd)
+			dc.MoveTo(sp0.X, sp0.Y)
+			dc.QuadraticTo(ctrl.X, ctrl.Y, ep1.X, ep1.Y)
+			_ = sp1
+		case "elbow":
+			trimmed := make([]Point, len(elbowPts))
+			copy(trimmed, elbowPts)
+			if len(trimmed) >= 2 {
+				trimmed[0], _ = shortenLineSegment(trimmed[0], trimmed[1], trimStart, 0)
+				_, trimmed[len(trimmed)-1] = shortenLineSegment(trimmed[len(trimmed)-2], trimmed[len(trimmed)-1], 0, trimEnd)
+			}
+			tracePolylinePath(dc, trimmed, false)
+		case "freeform":
+			trimmed := make([]Point, len(pts))
+			copy(trimmed, pts)
+			if len(trimmed) >= 2 {
+				trimmed[0], _ = shortenLineSegment(trimmed[0], trimmed[1], trimStart, 0)
+				_, trimmed[len(trimmed)-1] = shortenLineSegment(trimmed[len(trimmed)-2], trimmed[len(trimmed)-1], 0, trimEnd)
+			}
+			tracePolylinePath(dc, trimmed, smooth)
+		default:
+			sp0, sp1 := shortenLineSegment(p0, p1, trimStart, trimEnd)
+			dc.MoveTo(sp0.X, sp0.Y)
+			dc.LineTo(sp1.X, sp1.Y)
+		}
+	}
+
+	if layer.ShadowBlur > 0 || layer.ShadowColor != "" {
+		sc := layer.ShadowColor
+		if sc == "" {
+			sc = "rgba(0,0,0,0.5)"
+		}
+		sc = interpolateString(sc, vars)
+		dc.Push()
+		dc.Translate(0, 2)
+		applyLineCapAndDash(dc, layer.LineCap, layer.DashStyle, sw)
+		for s := 3; s >= 1; s-- {
+			dc.SetLineWidth(sw + float64(s)*2)
+			dc.SetColor(parseColor(sc, (opacity*0.3)/3))
+			tracePath()
+			dc.Stroke()
+		}
+		dc.SetDash()
+		dc.Pop()
+	}
+
+	dc.SetColor(parseColor(colStr, opacity))
+	dc.SetLineWidth(sw)
+	applyLineCapAndDash(dc, layer.LineCap, layer.DashStyle, sw)
+	tracePath()
+	dc.Stroke()
+	dc.SetDash()
+
+	drawLineMarker(dc, startTip, startAngle, layer.StartCap, sw)
+	drawLineMarker(dc, endTip, endAngle, layer.EndCap, sw)
+}
+
+func renderDrawLayerPNG(ctx *LayerRenderContext) {
+	dc, layer, vars, x, y, opacity := ctx.DC, ctx.Layer, ctx.Vars, ctx.X, ctx.Y, ctx.Opacity
+	w, h := layer.Width, layer.Height
+	if w <= 0 {
+		w = 1
+	}
+	if h <= 0 {
+		h = 1
+	}
+	if len(layer.Strokes) == 0 {
+		return
+	}
+
+	smooth := layer.Smooth == nil || *layer.Smooth
+	hasShadow := layer.ShadowBlur > 0 || layer.ShadowColor != ""
+	shadowCol := layer.ShadowColor
+	if shadowCol == "" {
+		shadowCol = "rgba(0,0,0,0.5)"
+	}
+	shadowCol = interpolateString(shadowCol, vars)
+
+	for i, stroke := range layer.Strokes {
+		if i >= maxDrawStrokes || len(stroke.Points) == 0 {
+			break
+		}
+
+		pts := make([]Point, 0, len(stroke.Points))
+		for j, p := range stroke.Points {
+			if j >= maxPointsPerStroke {
+				break
+			}
+			pts = append(pts, Point{X: x + p.X*w, Y: y + p.Y*h})
+		}
+
+		colRaw := stroke.Color
+		if strings.TrimSpace(colRaw) == "" {
+			colRaw = layer.Color
+		}
+		colStr := interpolateString(colRaw, vars)
+		if strings.TrimSpace(colStr) == "" || strings.HasPrefix(colStr, "{{") {
+			colStr = "#ffffff"
+		}
+
+		sw := stroke.StrokeWidth
+		if sw <= 0 {
+			sw = layer.StrokeWidth
+		}
+		if sw <= 0 {
+			sw = 4
+		}
+		if sw > maxLineStrokeWidth {
+			sw = maxLineStrokeWidth
+		}
+
+		dash := stroke.DashStyle
+		if strings.TrimSpace(dash) == "" {
+			dash = layer.DashStyle
+		}
+
+		if len(pts) == 1 {
+			if hasShadow {
+				dc.SetColor(parseColor(shadowCol, opacity*0.3))
+				dc.DrawCircle(pts[0].X, pts[0].Y+2, sw/2+2)
+				dc.Fill()
+			}
+			dc.SetColor(parseColor(colStr, opacity))
+			dc.DrawCircle(pts[0].X, pts[0].Y, sw/2)
+			dc.Fill()
+			continue
+		}
+
+		if hasShadow {
+			dc.Push()
+			dc.Translate(0, 2)
+			applyLineCapAndDash(dc, layer.LineCap, dash, sw)
+			for s := 2; s >= 1; s-- {
+				dc.SetLineWidth(sw + float64(s)*2)
+				dc.SetColor(parseColor(shadowCol, (opacity*0.3)/2))
+				tracePolylinePath(dc, pts, smooth)
+				dc.Stroke()
+			}
+			dc.SetDash()
+			dc.Pop()
+		}
+
+		dc.SetColor(parseColor(colStr, opacity))
+		dc.SetLineWidth(sw)
+		applyLineCapAndDash(dc, layer.LineCap, dash, sw)
+		tracePolylinePath(dc, pts, smooth)
+		dc.Stroke()
+		dc.SetDash()
+	}
 }

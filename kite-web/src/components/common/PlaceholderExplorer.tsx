@@ -11,7 +11,14 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
-import { KeyboardEvent, ReactNode, useMemo, useRef, useState } from "react";
+import {
+  KeyboardEvent,
+  ReactNode,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { Tabs, TabsList, TabsTrigger } from "../ui/tabs";
 import { cn } from "@/lib/utils";
 import {
@@ -37,6 +44,7 @@ export default function PlaceholderExplorer({
   tab,
   tabs,
   onTabChange,
+  open: openProp,
   onOpenChange: onOpenChangeProp,
   header,
   hideBrackets,
@@ -50,12 +58,14 @@ export default function PlaceholderExplorer({
     value: string;
   }[];
   onTabChange?: (value: string) => void;
+  open?: boolean;
   onOpenChange?: (open: boolean) => void;
   // Shown above the placeholders, e.g. for inputs that change them.
   header?: ReactNode;
   hideBrackets?: boolean;
 }) {
-  const [open, setOpen] = useState(false);
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
+  const open = openProp ?? uncontrolledOpen;
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState<string>();
   // The highlighted placeholder, which Enter picks.
@@ -190,14 +200,19 @@ export default function PlaceholderExplorer({
     );
   }
 
-  function onOpenChange(open: boolean) {
-    setOpen(open);
-    onOpenChangeProp?.(open);
+  useEffect(() => {
     if (!open) {
       setSearch("");
       setSelected("");
       setPath([]);
     }
+  }, [open]);
+
+  function onOpenChange(nextOpen: boolean) {
+    if (openProp === undefined) {
+      setUncontrolledOpen(nextOpen);
+    }
+    onOpenChangeProp?.(nextOpen);
   }
 
   // Up and down move through the placeholders, so left and right are free to

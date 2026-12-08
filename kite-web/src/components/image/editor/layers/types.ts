@@ -15,7 +15,7 @@ export interface LayerMeta {
 
 export interface AddLayerPreset {
   id: string;
-  section: "Core Elements" | "Components & Dynamic" | "Shapes & Containers";
+  section: "Elements" | "Dynamic Components";
   title: string;
   description: string;
   icon: LucideIcon;

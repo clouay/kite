@@ -22,6 +22,7 @@ import { useAppId } from "@/lib/hooks/params";
 import { toast } from "sonner";
 import { useImageTemplateDeleteMutation } from "@/lib/api/mutations";
 import { formatDateTime } from "@/lib/utils";
+import { extractTemplateInputs } from "@/lib/image/placeholders";
 import {
   DropdownMenu,
   DropdownMenuGroup,
@@ -49,6 +50,10 @@ export default function ImageListEntry({
     }
   };
 
+  const layers = (template.data as any)?.layers || [];
+  const layerCount = Array.isArray(layers) ? layers.length : 0;
+  const inputCount = extractTemplateInputs(layers).length;
+
   return (
     <Card className="relative">
       <div className="px-6 pt-4 sm:absolute sm:top-0 sm:right-0 sm:pt-3 sm:pr-4">
@@ -60,11 +65,17 @@ export default function ImageListEntry({
         </div>
       </div>
       <CardHeader className="pt-3 sm:pt-6 sm:pr-48">
-        <CardTitle className="text-base flex items-center space-x-2">
-          <ImageIcon className="h-5 w-5 text-muted-foreground" />
+        <CardTitle className="text-base flex items-center gap-2 flex-wrap">
+          <ImageIcon className="h-5 w-5 text-muted-foreground shrink-0" />
           <div>{template.name}</div>
           <Badge variant="outline" className="text-xs font-mono font-normal">
             {template.width} × {template.height}
+          </Badge>
+          <Badge variant="secondary" className="text-xs font-normal">
+            {layerCount} {layerCount === 1 ? "layer" : "layers"}
+          </Badge>
+          <Badge variant="secondary" className="text-xs font-normal">
+            {inputCount} {inputCount === 1 ? "input" : "inputs"}
           </Badge>
         </CardTitle>
         <CardDescription className="text-sm">

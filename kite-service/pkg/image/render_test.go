@@ -490,3 +490,204 @@ func TestCanvaFeaturesAndSecurity(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+func TestProgressBarImplicitGradientAndShadowInterpolation(t *testing.T) {
+	data := &ImageData{
+		Version:      1,
+		BorderRadius: 16,
+		Layers: []Layer{
+			{
+				ID:      "bg",
+				Type:    LayerTypeBackground,
+				Visible: true,
+				X:       0, Y: 0, Width: 500, Height: 220,
+				Color: "#111827",
+			},
+			{
+				ID:          "panel",
+				Type:        LayerTypeShape,
+				ShapeType:   "rectangle",
+				Visible:     true,
+				X:           20, Y: 20, Width: 460, Height: 180,
+				Color:       "#1f2937",
+				ShadowBlur:  12,
+				ShadowColor: "{{accent_color}}",
+			},
+			{
+				ID:      "pb_implicit",
+				Type:    LayerTypeProgressBar,
+				Visible: true,
+				X:       40, Y: 50, Width: 420, Height: 28,
+				Value:           "75",
+				MaxValue:        "100",
+				BackgroundColor: "#374151",
+				FillGradient: &Gradient{
+					Angle: 90,
+					Stops: []GradientStop{
+						{Offset: 0, Color: "{{accent_color}}"},
+						{Offset: 1, Color: "#ec4899"},
+					},
+				},
+			},
+			{
+				ID:         "rep",
+				Type:       LayerTypeRepeater,
+				Visible:    true,
+				X:          40, Y: 96, Width: 420, Height: 96,
+				FontSize:   14,
+				MaxItems:   2,
+				ItemHeight: 42,
+				Gap:        8,
+				// No ItemsExpression braces -> bare key + default ItemTemplate fields
+				ItemsExpression: "leaderboard",
+				ItemTemplate: &RepeaterTemplate{
+					ShowRank:           true,
+					RankColor:          "{{accent_color}}",
+					ShowAvatar:         true,
+					RowBackgroundColor: "rgba(255,255,255,0.08)",
+					AlternateRowColor:  "rgba(255,255,255,0.04)",
+					BorderRadius:       10,
+				},
+			},
+		},
+	}
+
+	vars := map[string]any{
+		"accent_color": "#5865F2",
+		"leaderboard": []any{
+			map[string]any{
+				"name":  "ExtremelyLongPlayerUsernameThatShouldTruncateBeforeCollidingWithTheScore",
+				"score": "99,999 XP",
+			},
+			map[string]any{
+				"name":  "SecondPlayer",
+				"score": "12,345 XP",
+			},
+		},
+	}
+
+	pngBytes, ext, err := RenderImage(500, 220, "png", data, vars)
+	if err != nil {
+		t.Fatalf("RenderImage failed: %v", err)
+	}
+	if ext != "png" || len(pngBytes) == 0 {
+		t.Fatalf("expected non-empty png, got ext=%q len=%d", ext, len(pngBytes))
+	}
+
+	// Verify the center pixel of the progress bar uses the interpolated accent gradient, not fallback #5865F2 only
+	img, _, err := image.Decode(bytes.NewReader(pngBytes))
+	if err != nil {
+		t.Fatalf("failed to decode output PNG: %v", err)
+	}
+	// Pixel near left edge (x=55, y=64) should be close to #5865F2, pixel near x=300, y=64 closer to #ec4899
+	r1, _, b1, _ := img.At(55, 64).RGBA()
+	r2, _, b2, _ := img.At(300, 64).RGBA()
+	if r2 <= r1 && b1 <= b2 {
+		t.Fatalf("expected gradient transition across progress bar, got left=(r:%d,b:%d) mid=(r:%d,b:%d)", r1>>8, b1>>8, r2>>8, b2>>8)
+	}
+}
+
+func TestLineAndDrawLayerRendering(t *testing.T) {
+	smoothTrue := true
+	data := &ImageData{
+		Version: 1,
+		Layers: []Layer{
+			{
+				ID:      "bg",
+				Type:    LayerTypeBackground,
+				Visible: true,
+				X:       0, Y: 0, Width: 400, Height: 240,
+				Color: "#0f172a",
+			},
+			{
+				ID:          "line_straight",
+				Type:        LayerTypeLine,
+				LineType:    "straight",
+				Visible:     true,
+				X:           20, Y: 30, Width: 360, Height: 24,
+				Color:       "{{accent_color}}",
+				StrokeWidth: 4,
+				StartCap:    "circle",
+				EndCap:      "arrow",
+				Points:      []Point{{X: 0, Y: 0.5}, {X: 1, Y: 0.5}},
+			},
+			{
+				ID:          "line_curved",
+				Type:        LayerTypeLine,
+				LineType:    "curved",
+				DashStyle:   "dashed",
+				Visible:     true,
+				X:           20, Y: 70, Width: 360, Height: 60,
+				Color:       "#38bdf8",
+				StrokeWidth: 3,
+				Curve:       50,
+				EndCap:      "diamond",
+				Points:      []Point{{X: 0, Y: 0.8}, {X: 1, Y: 0.2}},
+			},
+			{
+				ID:          "line_elbow",
+				Type:        LayerTypeLine,
+				LineType:    "elbow",
+				DashStyle:   "dotted",
+				Visible:     true,
+				X:           20, Y: 140, Width: 160, Height: 50,
+				Color:       "#22c55e",
+				StrokeWidth: 3,
+				Points:      []Point{{X: 0, Y: 0}, {X: 1, Y: 1}},
+			},
+			{
+				ID:          "draw_sketch",
+				Type:        LayerTypeDraw,
+				Visible:     true,
+				X:           200, Y: 135, Width: 180, Height: 80,
+				Color:       "#f97316",
+				StrokeWidth: 5,
+				Smooth:      &smoothTrue,
+				Strokes: []DrawStroke{
+					{
+						Points: []Point{
+							{X: 0.1, Y: 0.8},
+							{X: 0.4, Y: 0.2},
+							{X: 0.7, Y: 0.7},
+							{X: 0.9, Y: 0.3},
+						},
+						Color:       "#f97316",
+						StrokeWidth: 5,
+					},
+					{
+						Points:      []Point{{X: 0.5, Y: 0.5}},
+						Color:       "#ffffff",
+						StrokeWidth: 6,
+					},
+				},
+			},
+		},
+	}
+
+	pngBytes, ext, err := RenderImage(400, 240, "png", data, map[string]any{
+		"accent_color": "#ef4444",
+	})
+	if err != nil {
+		t.Fatalf("RenderImage failed: %v", err)
+	}
+	if ext != "png" || len(pngBytes) == 0 {
+		t.Fatalf("expected non-empty png, got ext=%q len=%d", ext, len(pngBytes))
+	}
+
+	img, _, err := image.Decode(bytes.NewReader(pngBytes))
+	if err != nil {
+		t.Fatalf("failed to decode output PNG: %v", err)
+	}
+
+	// Verify straight line midpoint at (200, 42) has the interpolated #ef4444 red channel rather than background #0f172a
+	rLine, _, bLine, _ := img.At(200, 42).RGBA()
+	if rLine>>8 < 180 || bLine>>8 > 100 {
+		t.Fatalf("expected red interpolated line pixel at (200,42), got r=%d b=%d", rLine>>8, bLine>>8)
+	}
+
+	// Verify single-dot draw stroke at (290, 175) drew white
+	rDot, gDot, bDot, _ := img.At(290, 175).RGBA()
+	if rDot>>8 < 200 || gDot>>8 < 200 || bDot>>8 < 200 {
+		t.Fatalf("expected bright dot stroke at (290,175), got r=%d g=%d b=%d", rDot>>8, gDot>>8, bDot>>8)
+	}
+}

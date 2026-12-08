@@ -1,6 +1,6 @@
+import { FlowContextType } from "@/lib/flow/context";
 import { FlowData, NodeData } from "@/lib/flow/dataSchema";
 import { useGetFlowData } from "@/lib/flow/parametersStore";
-import { useHookedTheme } from "@/lib/hooks/theme";
 import { Edge, Node, useStore } from "@xyflow/react";
 import {
   AlertCircleIcon,
@@ -9,10 +9,8 @@ import {
   CircleDotIcon,
   CircleOffIcon,
   CoinsIcon,
-  MoonStarIcon,
   RefreshCwIcon,
   SparklesIcon,
-  SunIcon,
   TriangleAlertIcon,
 } from "lucide-react";
 import { ReactNode, useCallback, useEffect, useMemo } from "react";
@@ -21,6 +19,7 @@ import {
   CommandDeployState,
   commandDeployState,
 } from "../app/CommandDeployStatus";
+import EditorSettingsMenu from "../common/EditorSettingsMenu";
 import { useApp } from "@/lib/hooks/api";
 import { Command } from "@/lib/types/wire.gen";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip";
@@ -37,6 +36,7 @@ interface Props {
   hasUnsavedChanges: boolean;
   // Commands show whether their changes are in Discord yet.
   command?: Command;
+  context?: FlowContextType;
   bundleInstallId?: string | null;
   isSaving: boolean;
   onSave: (d: FlowData) => void;
@@ -50,6 +50,7 @@ interface Props {
 export default function FlowNav({
   hasUnsavedChanges,
   command,
+  context,
   bundleInstallId,
   isSaving,
   onSave,
@@ -58,7 +59,6 @@ export default function FlowNav({
   onChatOpenChange,
   history,
 }: Props) {
-  const { theme, setTheme } = useHookedTheme();
   const app = useApp();
 
   const getFlowData = useGetFlowData();
@@ -147,25 +147,7 @@ export default function FlowNav({
           <SparklesIcon className="h-5 w-5 flex-none" />
           <span className="hidden md:inline">Ask AI</span>
         </button>
-        {theme === "dark" ? (
-          <button
-            className="p-1.5 md:p-0 text-foreground/80 hover:text-foreground rounded-md"
-            onClick={() => setTheme("light")}
-            title="Switch to light theme"
-            aria-label="Switch to light theme"
-          >
-            <MoonStarIcon className="w-5 h-5 md:w-6 md:h-6 cursor-pointer" />
-          </button>
-        ) : (
-          <button
-            className="p-1.5 md:p-0 text-foreground/80 hover:text-foreground rounded-md"
-            onClick={() => setTheme("dark")}
-            title="Switch to dark theme"
-            aria-label="Switch to dark theme"
-          >
-            <SunIcon className="w-5 h-5 md:w-6 md:h-6 cursor-pointer" />
-          </button>
-        )}
+        <EditorSettingsMenu editor="flow" flowContext={context} />
       </div>
     </div>
   );

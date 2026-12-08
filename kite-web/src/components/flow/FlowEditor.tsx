@@ -44,6 +44,7 @@ import { track } from "@/lib/analytics";
 import { useFlowClipboard } from "@/lib/hooks/flowClipboard";
 import { useFlowHistory } from "@/lib/hooks/flowHistory";
 import { useHookedTheme } from "@/lib/hooks/theme";
+import { snapToStep, useEditorSettingsStore } from "@/lib/state/editorSettings";
 import { useFlowViewportsStore } from "@/lib/state/flowViewports";
 import "@xyflow/react/dist/base.css";
 import {
@@ -101,6 +102,15 @@ export default function FlowEditor({
   viewportKey,
 }: Props) {
   const { theme } = useHookedTheme();
+  const {
+    snapToGrid,
+    snapDistance,
+    stepSmoothing,
+    matchGridToSnap,
+    gridVariant,
+  } = useEditorSettingsStore((s) => s.values);
+  const useSmoothSnap = snapToGrid && stepSmoothing;
+  const backgroundGap = snapToGrid && matchGridToSnap ? snapDistance : 18;
 
   // TODO: refactor?
   const [nodes, setNodes, onNodesChange] = useNodesState(
@@ -227,6 +237,89 @@ export default function FlowEditor({
   );
 
   const isDragging = useRef(false);
+  const smoothTargetsRef = useRef<
+    Map<string, { x: number; y: number; dragging: boolean }>
+  >(new Map());
+  const smoothRafRef = useRef<number | null>(null);
+  const smoothLastTimeRef = useRef<number>(0);
+
+  const runSmoothSnap = useCallback(() => {
+    if (smoothRafRef.current !== null) return;
+    smoothLastTimeRef.current = performance.now();
+
+    const step = (now: number) => {
+      const targets = smoothTargetsRef.current;
+      if (targets.size === 0) {
+        smoothRafRef.current = null;
+        return;
+      }
+
+      const dt = Math.min((now - smoothLastTimeRef.current) / 1000, 0.05);
+      smoothLastTimeRef.current = now;
+      const alpha = 1 - Math.exp(-30 * dt);
+      let anyPending = false;
+      let anySettled = false;
+
+      setNodes((curr) => {
+        let changedAny = false;
+        const next = curr.map((node) => {
+          const target = targets.get(node.id);
+          if (!target) return node;
+
+          const dx = target.x - node.position.x;
+          const dy = target.y - node.position.y;
+          const close = Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5;
+
+          if (close) {
+            if (!target.dragging) {
+              targets.delete(node.id);
+              anySettled = true;
+            }
+            if (dx === 0 && dy === 0) return node;
+            changedAny = true;
+            return {
+              ...node,
+              position: { x: target.x, y: target.y },
+            };
+          }
+
+          anyPending = true;
+          changedAny = true;
+          return {
+            ...node,
+            position: {
+              x: node.position.x + dx * alpha,
+              y: node.position.y + dy * alpha,
+            },
+          };
+        });
+        return changedAny ? next : curr;
+      });
+
+      if (anySettled) {
+        markChanged();
+      }
+
+      if (anyPending || targets.size > 0) {
+        smoothRafRef.current = requestAnimationFrame(step);
+      } else {
+        smoothRafRef.current = null;
+      }
+    };
+
+    smoothRafRef.current = requestAnimationFrame(step);
+  }, [setNodes, markChanged]);
+
+  useEffect(() => {
+    const targets = smoothTargetsRef.current;
+    return () => {
+      if (smoothRafRef.current !== null) {
+        cancelAnimationFrame(smoothRafRef.current);
+        smoothRafRef.current = null;
+      }
+      targets.clear();
+    };
+  }, [useSmoothSnap]);
 
   const wrappedOnNodesChange = useCallback(
     (changes: NodeChange<Node<NodeData>>[]) => {
@@ -256,9 +349,55 @@ export default function FlowEditor({
         }
       }
 
-      onNodesChange(filteredChanges);
+      if (!useSmoothSnap) {
+        onNodesChange(filteredChanges);
+        return;
+      }
+
+      const passthroughChanges: NodeChange<Node<NodeData>>[] = [];
+      let scheduledSmooth = false;
+
+      for (const change of filteredChanges) {
+        if (
+          change.type === "position" &&
+          (change.dragging || smoothTargetsRef.current.has(change.id))
+        ) {
+          const existing = smoothTargetsRef.current.get(change.id);
+          if (change.position) {
+            smoothTargetsRef.current.set(change.id, {
+              x: snapToStep(change.position.x, snapDistance),
+              y: snapToStep(change.position.y, snapDistance),
+              dragging: !!change.dragging,
+            });
+          } else if (existing) {
+            smoothTargetsRef.current.set(change.id, {
+              ...existing,
+              dragging: !!change.dragging,
+            });
+          }
+          scheduledSmooth = true;
+          continue;
+        }
+        passthroughChanges.push(change);
+      }
+
+      if (scheduledSmooth) {
+        runSmoothSnap();
+      }
+      if (passthroughChanges.length > 0) {
+        onNodesChange(passthroughChanges);
+      }
     },
-    [onNodesChange, getNode, record, commit, markChanged]
+    [
+      onNodesChange,
+      getNode,
+      record,
+      commit,
+      markChanged,
+      useSmoothSnap,
+      snapDistance,
+      runSmoothSnap,
+    ]
   );
 
   const wrappedOnEdgesChange = useCallback(
@@ -517,6 +656,8 @@ export default function FlowEditor({
           defaultEdgeOptions={{ type: "delete_button" }}
           multiSelectionKeyCode={null}
           deleteKeyCode={["Backspace", "Delete"]}
+          snapToGrid={snapToGrid && !stepSmoothing}
+          snapGrid={[snapDistance, snapDistance]}
           proOptions={{
             hideAttribution: true,
           }}
@@ -543,11 +684,23 @@ export default function FlowEditor({
             </ControlButton>
           </Controls>
           <Background
-            variant={BackgroundVariant.Dots}
-            gap={18}
-            size={1}
+            variant={
+              gridVariant === "lines"
+                ? BackgroundVariant.Lines
+                : gridVariant === "cross"
+                ? BackgroundVariant.Cross
+                : BackgroundVariant.Dots
+            }
+            gap={backgroundGap}
+            size={gridVariant === "cross" ? 4 : 1}
             className="!bg-muted/20"
-            color="#615d84"
+            color={
+              gridVariant === "none"
+                ? "transparent"
+                : gridVariant === "dots"
+                ? "#615d84"
+                : "rgba(97, 93, 132, 0.22)"
+            }
           />
         </ReactFlow>
       </FlowContextMenu>

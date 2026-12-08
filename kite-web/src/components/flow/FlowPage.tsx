@@ -144,6 +144,7 @@ function InnerFlowPage({
         <FlowNav
           hasUnsavedChanges={hasUnsavedChanges}
           isSaving={isSaving}
+          context={context}
           command={command}
           bundleInstallId={bundleInstallId}
           onSave={handleSave}

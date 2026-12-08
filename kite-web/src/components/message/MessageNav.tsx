@@ -5,7 +5,7 @@ import {
   RefreshCwIcon,
   SendIcon,
 } from "lucide-react";
-import ThemeSwitch from "../common/ThemeSwitch";
+import EditorSettingsMenu from "../common/EditorSettingsMenu";
 import MessageSendDialog from "./MessageSendDialog";
 import { BundleInstallNavItem } from "../app/BundleInstallBadge";
 
@@ -96,7 +96,7 @@ export default function MessageNav({
       </div>
       <div className="flex items-center space-x-4 sm:space-x-6">
         {history}
-        <ThemeSwitch />
+        <EditorSettingsMenu editor="message" />
       </div>
     </div>
   );

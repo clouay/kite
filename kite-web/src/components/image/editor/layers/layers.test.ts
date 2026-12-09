@@ -7,6 +7,11 @@ import {
   getLayerSubtitle,
   getLayerVisual,
 } from "./index";
+import {
+  getTextAlignment,
+  getTextStrokeStyle,
+  resolveTextFontWeight,
+} from "./textLayer";
 import { Layer } from "@/lib/types/image.gen";
 
 describe("layer registry", () => {
@@ -95,5 +100,52 @@ describe("layer registry", () => {
       expect(shapeVisual.icon).toBeTruthy();
       expect(shapeVisual.color).toMatch(/^#/);
     }
+  });
+});
+
+describe("text layer rendering parity", () => {
+  it("paints text stroke behind fill and doubles width capped at 8px", () => {
+    expect(getTextStrokeStyle(0, "#000000")).toEqual({});
+    expect(getTextStrokeStyle(3, undefined)).toEqual({});
+    expect(getTextStrokeStyle(3, "#000000")).toEqual({
+      WebkitTextStroke: "6px #000000",
+      paintOrder: "stroke fill",
+    });
+    expect(getTextStrokeStyle(12, "#112233")).toEqual({
+      WebkitTextStroke: "16px #112233",
+      paintOrder: "stroke fill",
+    });
+  });
+
+  it("normalizes horizontal and vertical text alignments", () => {
+    expect(getTextAlignment(undefined, undefined)).toEqual({
+      hAlign: "left",
+      vAlign: "middle",
+    });
+    expect(getTextAlignment(" Center ", " TOP ")).toEqual({
+      hAlign: "center",
+      vAlign: "top",
+    });
+    expect(getTextAlignment("top-right", undefined)).toEqual({
+      hAlign: "right",
+      vAlign: "top",
+    });
+    expect(getTextAlignment("middle", "bottom")).toEqual({
+      hAlign: "center",
+      vAlign: "bottom",
+    });
+  });
+
+  it("disables faux-bold on single-weight 400 bundled fonts", () => {
+    expect(resolveTextFontWeight("'Press Start 2P', monospace", "bold")).toBe(
+      "normal"
+    );
+    expect(resolveTextFontWeight("'Bebas Neue', sans-serif", "700")).toBe(
+      "normal"
+    );
+    expect(resolveTextFontWeight("Montserrat, sans-serif", "bold")).toBe(
+      "bold"
+    );
+    expect(resolveTextFontWeight(undefined, undefined)).toBe("normal");
   });
 });

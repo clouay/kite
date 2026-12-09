@@ -20,6 +20,8 @@ import {
   UnlockIcon,
   BringToFrontIcon,
   SendToBackIcon,
+  ChevronUpIcon,
+  ChevronDownIcon,
   Maximize2Icon,
   TypeIcon,
   SparklesIcon,
@@ -46,17 +48,27 @@ export default function ImageContextMenu({ children, onFitView }: Props) {
 
   const template = useImageEditorStore((s) => s.template);
   const selectedLayerId = useImageEditorStore((s) => s.selectedLayerId);
+  const selectedLayerIds = useImageEditorStore((s) => s.selectedLayerIds);
   const setSelectedLayerId = useImageEditorStore((s) => s.setSelectedLayerId);
   const removeLayer = useImageEditorStore((s) => s.removeLayer);
+  const removeLayers = useImageEditorStore((s) => s.removeLayers);
   const duplicateLayer = useImageEditorStore((s) => s.duplicateLayer);
+  const duplicateLayers = useImageEditorStore((s) => s.duplicateLayers);
   const reorderLayer = useImageEditorStore((s) => s.reorderLayer);
   const updateLayer = useImageEditorStore((s) => s.updateLayer);
+  const updateLayers = useImageEditorStore((s) => s.updateLayers);
+  const alignLayers = useImageEditorStore((s) => s.alignLayers);
   const addLayer = useImageEditorStore((s) => s.addLayer);
 
+  const isBulkSelection =
+    selectedLayerIds.length > 1 &&
+    (!targetLayerId || selectedLayerIds.includes(targetLayerId));
   const activeLayerId = targetLayerId || selectedLayerId;
-  const activeLayer = template.data.layers.find(
-    (l: Layer) => l.id === activeLayerId
-  );
+  const activeLayerIndex = activeLayerId
+    ? template.data.layers.findIndex((l: Layer) => l.id === activeLayerId)
+    : -1;
+  const activeLayer =
+    activeLayerIndex >= 0 ? template.data.layers[activeLayerIndex] : undefined;
 
   const handleOpenChange = useCallback((isOpen: boolean) => {
     if (!isOpen) {
@@ -78,7 +90,11 @@ export default function ImageContextMenu({ children, onFitView }: Props) {
         const id = layerEl.getAttribute("data-layer-id");
         if (id) {
           setTargetLayerId(id);
-          setSelectedLayerId(id);
+          const currentSelected =
+            useImageEditorStore.getState().selectedLayerIds;
+          if (currentSelected.length <= 1 || !currentSelected.includes(id)) {
+            setSelectedLayerId(id);
+          }
           return;
         }
       }
@@ -103,7 +119,94 @@ export default function ImageContextMenu({ children, onFitView }: Props) {
         {children}
       </ContextMenuTrigger>
       <ContextMenuContent className="w-56">
-        {activeLayer ? (
+        {isBulkSelection ? (
+          <>
+            <div className="px-2 py-1.5 text-xs font-semibold text-muted-foreground truncate">
+              {selectedLayerIds.length} layers selected
+            </div>
+            <ContextMenuSeparator />
+            <ContextMenuItem
+              onClick={() => duplicateLayers(selectedLayerIds)}
+            >
+              <CopyPlusIcon className="mr-2 h-4 w-4" />
+              <span>Duplicate {selectedLayerIds.length} Layers</span>
+              <ContextMenuShortcut>Ctrl+D</ContextMenuShortcut>
+            </ContextMenuItem>
+            <ContextMenuItem
+              onClick={() => updateLayers(selectedLayerIds, { visible: false })}
+            >
+              <EyeOffIcon className="mr-2 h-4 w-4" />
+              <span>Hide Selected</span>
+            </ContextMenuItem>
+            <ContextMenuItem
+              onClick={() => updateLayers(selectedLayerIds, { visible: true })}
+            >
+              <EyeIcon className="mr-2 h-4 w-4" />
+              <span>Show Selected</span>
+            </ContextMenuItem>
+            <ContextMenuItem
+              onClick={() => updateLayers(selectedLayerIds, { locked: true })}
+            >
+              <LockIcon className="mr-2 h-4 w-4" />
+              <span>Lock Selected</span>
+            </ContextMenuItem>
+            <ContextMenuItem
+              onClick={() => updateLayers(selectedLayerIds, { locked: false })}
+            >
+              <UnlockIcon className="mr-2 h-4 w-4" />
+              <span>Unlock Selected</span>
+            </ContextMenuItem>
+            <ContextMenuSeparator />
+            <ContextMenuSub>
+              <ContextMenuSubTrigger>
+                <AlignCenterHorizontalIcon className="mr-2 h-4 w-4" />
+                <span>Align Selection</span>
+              </ContextMenuSubTrigger>
+              <ContextMenuSubContent className="w-48">
+                <ContextMenuItem
+                  onClick={() => alignLayers(selectedLayerIds, "left")}
+                >
+                  <span>Left</span>
+                </ContextMenuItem>
+                <ContextMenuItem
+                  onClick={() => alignLayers(selectedLayerIds, "center-x")}
+                >
+                  <span>Center Horizontally</span>
+                </ContextMenuItem>
+                <ContextMenuItem
+                  onClick={() => alignLayers(selectedLayerIds, "right")}
+                >
+                  <span>Right</span>
+                </ContextMenuItem>
+                <ContextMenuSeparator />
+                <ContextMenuItem
+                  onClick={() => alignLayers(selectedLayerIds, "top")}
+                >
+                  <span>Top</span>
+                </ContextMenuItem>
+                <ContextMenuItem
+                  onClick={() => alignLayers(selectedLayerIds, "center-y")}
+                >
+                  <span>Center Vertically</span>
+                </ContextMenuItem>
+                <ContextMenuItem
+                  onClick={() => alignLayers(selectedLayerIds, "bottom")}
+                >
+                  <span>Bottom</span>
+                </ContextMenuItem>
+              </ContextMenuSubContent>
+            </ContextMenuSub>
+            <ContextMenuSeparator />
+            <ContextMenuItem
+              className="text-destructive focus:text-destructive"
+              onClick={() => removeLayers(selectedLayerIds)}
+            >
+              <Trash2Icon className="mr-2 h-4 w-4" />
+              <span>Delete {selectedLayerIds.length} Layers</span>
+              <ContextMenuShortcut>Del</ContextMenuShortcut>
+            </ContextMenuItem>
+          </>
+        ) : activeLayer ? (
           <>
             <div className="px-2 py-1.5 text-xs font-semibold text-muted-foreground truncate">
               {activeLayer.name}
@@ -150,6 +253,10 @@ export default function ImageContextMenu({ children, onFitView }: Props) {
             </ContextMenuItem>
             <ContextMenuSeparator />
             <ContextMenuItem
+              disabled={
+                activeLayerIndex < 0 ||
+                activeLayerIndex >= template.data.layers.length - 1
+              }
               onClick={() =>
                 reorderLayer(activeLayer.id, template.data.layers.length - 1)
               }
@@ -157,7 +264,33 @@ export default function ImageContextMenu({ children, onFitView }: Props) {
               <BringToFrontIcon className="mr-2 h-4 w-4" />
               <span>Bring to Front</span>
             </ContextMenuItem>
-            <ContextMenuItem onClick={() => reorderLayer(activeLayer.id, 0)}>
+            <ContextMenuItem
+              disabled={
+                activeLayerIndex < 0 ||
+                activeLayerIndex >= template.data.layers.length - 1
+              }
+              onClick={() =>
+                reorderLayer(activeLayer.id, activeLayerIndex + 1)
+              }
+            >
+              <ChevronUpIcon className="mr-2 h-4 w-4" />
+              <span>Bring Forward</span>
+              <ContextMenuShortcut>]</ContextMenuShortcut>
+            </ContextMenuItem>
+            <ContextMenuItem
+              disabled={activeLayerIndex <= 0}
+              onClick={() =>
+                reorderLayer(activeLayer.id, activeLayerIndex - 1)
+              }
+            >
+              <ChevronDownIcon className="mr-2 h-4 w-4" />
+              <span>Send Backward</span>
+              <ContextMenuShortcut>[</ContextMenuShortcut>
+            </ContextMenuItem>
+            <ContextMenuItem
+              disabled={activeLayerIndex <= 0}
+              onClick={() => reorderLayer(activeLayer.id, 0)}
+            >
               <SendToBackIcon className="mr-2 h-4 w-4" />
               <span>Send to Back</span>
             </ContextMenuItem>

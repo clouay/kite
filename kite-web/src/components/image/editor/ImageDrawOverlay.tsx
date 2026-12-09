@@ -1,55 +1,176 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { useReactFlow, useViewport } from "@xyflow/react";
+import { useReactFlow, useViewport, Viewport } from "@xyflow/react";
 import { useImageEditorStore } from "@/lib/image/state";
 import { Point } from "@/lib/types/image.gen";
+import { interpolateTemplate } from "@/lib/image/interpolate";
+import { cn } from "@/lib/utils";
 import {
-  buildSmoothSvgPath,
+  DrawBrushType,
+  computeStrokeOutline,
+  getBrushPreset,
+  normalizeBrushType,
+  renderDrawStrokeSvg,
+} from "@/lib/image/drawBrushes";
+import {
+  StrokeInput,
   denormalizeDrawStrokes,
-  getSvgDashArray,
   normalizeStrokesToLayerBox,
   simplifyPoints,
 } from "@/lib/image/vectorPath";
-import { Button } from "@/components/ui/button";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import ImageDrawPopout from "./ImageDrawPopout";
 
-interface DraftStroke {
-  points: Point[];
-  color: string;
-  stroke_width: number;
-  dash_style: "solid" | "dashed" | "dotted";
+function distPointToSegment(p: Point, a: Point, b: Point): number {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq < 1e-6) return Math.hypot(p.x - a.x, p.y - a.y);
+  const t = Math.max(
+    0,
+    Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / lenSq)
+  );
+  return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
 }
 
-export default function ImageDrawOverlay() {
+function strokeHitsPoint(
+  stroke: StrokeInput,
+  pt: Point,
+  eraserRadius: number
+): boolean {
+  const threshold = eraserRadius + (stroke.stroke_width || 4) * 0.5;
+  if (stroke.points.length === 0) return false;
+  if (stroke.points.length === 1) {
+    return (
+      Math.hypot(pt.x - stroke.points[0].x, pt.y - stroke.points[0].y) <=
+      threshold
+    );
+  }
+  for (let i = 1; i < stroke.points.length; i++) {
+    if (
+      distPointToSegment(pt, stroke.points[i - 1], stroke.points[i]) <= threshold
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+interface ImageDrawOverlayProps {
+  isPanning?: boolean;
+  onTogglePan?: () => void;
+  onResumeDraw?: () => void;
+  commitRef?: React.MutableRefObject<(() => void) | null>;
+}
+
+export default function ImageDrawOverlay({
+  isPanning = false,
+  onTogglePan,
+  onResumeDraw,
+  commitRef,
+}: ImageDrawOverlayProps) {
   const drawSession = useImageEditorStore((s) => s.drawSession);
   const template = useImageEditorStore((s) => s.template);
-  const addLayer = useImageEditorStore((s) => s.addLayer);
-  const updateLayer = useImageEditorStore((s) => s.updateLayer);
-  const setSelectedLayerId = useImageEditorStore((s) => s.setSelectedLayerId);
   const updateDrawSession = useImageEditorStore((s) => s.updateDrawSession);
+  const commitDrawSession = useImageEditorStore((s) => s.commitDrawSession);
   const stopDrawMode = useImageEditorStore((s) => s.stopDrawMode);
 
-  const { screenToFlowPosition } = useReactFlow();
+  const { screenToFlowPosition, getViewport, setViewport } = useReactFlow();
   const viewport = useViewport();
 
-  const [draftStrokes, setDraftStrokes] = useState<DraftStroke[]>([]);
-  const [activeStroke, setActiveStroke] = useState<DraftStroke | null>(null);
+  const [strokes, setStrokes] = useState<StrokeInput[]>([]);
+  const [undoStack, setUndoStack] = useState<StrokeInput[][]>([]);
+  const [redoStack, setRedoStack] = useState<StrokeInput[][]>([]);
+  const [activeStroke, setActiveStroke] = useState<StrokeInput | null>(null);
+  const [cursorFlowPos, setCursorFlowPos] = useState<Point | null>(null);
+  const [isMiddlePanning, setIsMiddlePanning] = useState(false);
+  const [, setPhotoTick] = useState(0);
+
+  const strokesRef = useRef<StrokeInput[]>([]);
+  strokesRef.current = strokes;
+
+  const captureRef = useRef<HTMLDivElement>(null);
   const isDrawingRef = useRef(false);
-  const activeStrokeRef = useRef<DraftStroke | null>(null);
+  const isErasingRef = useRef(false);
+  const eraseSnapshotRef = useRef<StrokeInput[] | null>(null);
+  const activeStrokeRef = useRef<StrokeInput | null>(null);
+  const panStartRef = useRef<{
+    clientX: number;
+    clientY: number;
+    vp: Viewport;
+  } | null>(null);
+
+  useEffect(() => {
+    const onPhotoColors = () => setPhotoTick((t) => t + 1);
+    window.addEventListener("photo-colors-ready", onPhotoColors);
+    return () =>
+      window.removeEventListener("photo-colors-ready", onPhotoColors);
+  }, []);
+
+  const resolveColor = useCallback(
+    (colorVal?: string, defaultVal = "#ffffff"): string => {
+      if (!colorVal) return defaultVal;
+      const context = {
+        ...(template.sample_data || {}),
+        _layers: template.data?.layers || [],
+      };
+      const interpolated = interpolateTemplate(colorVal, context);
+      if (interpolated && !interpolated.startsWith("{{")) {
+        return interpolated;
+      }
+      if (defaultVal && !defaultVal.startsWith("{{")) {
+        return defaultVal;
+      }
+      if (
+        colorVal.includes(".average") ||
+        colorVal.includes(".dominant") ||
+        colorVal.includes("photo.")
+      ) {
+        return colorVal.includes(".dominant") ? "#f26522" : "#e65100";
+      }
+      return "#ffffff";
+    },
+    [template.sample_data, template.data?.layers]
+  );
+
+  const syncStrokes = useCallback(
+    (next: StrokeInput[]) => {
+      strokesRef.current = next;
+      setStrokes(next);
+      updateDrawSession({ draftStrokes: next });
+    },
+    [updateDrawSession]
+  );
 
   useEffect(() => {
     if (!drawSession.active) {
-      setDraftStrokes([]);
+      strokesRef.current = [];
+      setStrokes([]);
+      setUndoStack([]);
+      setRedoStack([]);
       setActiveStroke(null);
+      setCursorFlowPos(null);
       activeStrokeRef.current = null;
       isDrawingRef.current = false;
+      isErasingRef.current = false;
+      eraseSnapshotRef.current = null;
+      return;
     }
-  }, [drawSession.active]);
+
+    if (drawSession.targetLayerId) {
+      const targetLayer = useImageEditorStore
+        .getState()
+        .template.data.layers.find((l) => l.id === drawSession.targetLayerId);
+      if (targetLayer && targetLayer.type === "draw") {
+        const initial = denormalizeDrawStrokes(targetLayer);
+        syncStrokes(initial);
+        setUndoStack([]);
+        setRedoStack([]);
+        return;
+      }
+    }
+    syncStrokes([]);
+    setUndoStack([]);
+    setRedoStack([]);
+  }, [drawSession.active, drawSession.targetLayerId, syncStrokes]);
 
   const toCanvasPoint = useCallback(
     (clientX: number, clientY: number): Point => {
@@ -58,67 +179,63 @@ export default function ImageDrawOverlay() {
     [screenToFlowPosition]
   );
 
+  const handleUndo = useCallback(() => {
+    if (undoStack.length === 0) return;
+    const previous = undoStack[undoStack.length - 1];
+    setUndoStack((prev) => prev.slice(0, -1));
+    setRedoStack((r) => [...r, strokesRef.current]);
+    syncStrokes(previous);
+  }, [undoStack, syncStrokes]);
+
+  const handleRedo = useCallback(() => {
+    if (redoStack.length === 0) return;
+    const next = redoStack[redoStack.length - 1];
+    setRedoStack((prev) => prev.slice(0, -1));
+    setUndoStack((u) => [...u, strokesRef.current]);
+    syncStrokes(next);
+  }, [redoStack, syncStrokes]);
+
+  const handleClear = useCallback(() => {
+    if (strokesRef.current.length === 0) return;
+    setUndoStack((prev) => [...prev, strokesRef.current]);
+    setRedoStack([]);
+    syncStrokes([]);
+  }, [syncStrokes]);
+
   const handleCommit = useCallback(() => {
-    if (draftStrokes.length === 0) {
-      stopDrawMode();
-      return;
-    }
+    updateDrawSession({ draftStrokes: strokesRef.current });
+    commitDrawSession();
+  }, [updateDrawSession, commitDrawSession]);
 
-    if (drawSession.targetLayerId) {
-      const targetLayer = template.data.layers.find(
-        (l) => l.id === drawSession.targetLayerId
-      );
-      if (targetLayer && targetLayer.type === "draw") {
-        const combined = [
-          ...denormalizeDrawStrokes(targetLayer),
-          ...draftStrokes,
-        ];
-        const box = normalizeStrokesToLayerBox(combined);
-        if (box) {
-          updateLayer(targetLayer.id, {
-            rotation: 0,
-            x: box.x,
-            y: box.y,
-            width: box.width,
-            height: box.height,
-            strokes: box.strokes,
-            smooth: drawSession.smooth,
-          });
-          setSelectedLayerId(targetLayer.id);
-          stopDrawMode();
-          return;
-        }
-      }
-    }
+  useEffect(() => {
+    if (!commitRef) return;
+    commitRef.current = drawSession.active ? handleCommit : null;
+    return () => {
+      commitRef.current = null;
+    };
+  }, [commitRef, drawSession.active, handleCommit]);
 
-    const box = normalizeStrokesToLayerBox(draftStrokes);
-    if (box) {
-      addLayer({
-        name: "Drawing",
-        type: "draw",
-        color: drawSession.color,
-        stroke_width: drawSession.strokeWidth,
-        line_cap: "round",
-        dash_style: drawSession.dashStyle,
-        smooth: drawSession.smooth,
-        freeform: true,
-        x: box.x,
-        y: box.y,
-        width: box.width,
-        height: box.height,
-        strokes: box.strokes,
-      });
-    }
-    stopDrawMode();
-  }, [
-    draftStrokes,
-    drawSession,
-    template.data.layers,
-    addLayer,
-    updateLayer,
-    setSelectedLayerId,
-    stopDrawMode,
-  ]);
+  useEffect(() => {
+    const el = captureRef.current;
+    if (!drawSession.active || !el) return;
+
+    const handleWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const rect = el.getBoundingClientRect();
+      const mouseX = e.clientX - rect.left;
+      const mouseY = e.clientY - rect.top;
+      const vp = getViewport();
+      const zoomFactor = Math.exp(-e.deltaY * 0.0015);
+      const nextZoom = Math.min(3, Math.max(0.1, vp.zoom * zoomFactor));
+      const nextX = mouseX - ((mouseX - vp.x) / vp.zoom) * nextZoom;
+      const nextY = mouseY - ((mouseY - vp.y) / vp.zoom) * nextZoom;
+      setViewport({ x: nextX, y: nextY, zoom: nextZoom });
+    };
+
+    el.addEventListener("wheel", handleWheel, { passive: false });
+    return () => el.removeEventListener("wheel", handleWheel);
+  }, [drawSession.active, isPanning, getViewport, setViewport]);
 
   useEffect(() => {
     if (!drawSession.active) return;
@@ -142,28 +259,82 @@ export default function ImageDrawOverlay() {
       }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
         e.preventDefault();
-        setDraftStrokes((prev) => prev.slice(0, -1));
+        if (e.shiftKey) {
+          handleRedo();
+        } else {
+          handleUndo();
+        }
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") {
+        e.preventDefault();
+        handleRedo();
       }
     }
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [drawSession.active, stopDrawMode, handleCommit]);
+  }, [drawSession.active, stopDrawMode, handleCommit, handleUndo, handleRedo]);
 
   if (!drawSession.active) return null;
 
+  const eraseAt = (pt: Point) => {
+    const radius = Math.max(6, drawSession.strokeWidth * 0.75) / (viewport.zoom || 1);
+    const current = strokesRef.current;
+    const filtered = current.filter((s) => !strokeHitsPoint(s, pt, radius));
+    if (filtered.length !== current.length) {
+      if (!eraseSnapshotRef.current) {
+        eraseSnapshotRef.current = current;
+      }
+      syncStrokes(filtered);
+    }
+  };
+
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button === 1) {
+      e.stopPropagation();
+      e.preventDefault();
+      e.currentTarget.setPointerCapture(e.pointerId);
+      panStartRef.current = {
+        clientX: e.clientX,
+        clientY: e.clientY,
+        vp: getViewport(),
+      };
+      setIsMiddlePanning(true);
+      return;
+    }
+
+    if (isPanning) return;
     if (e.button !== 0 && e.pointerType === "mouse") return;
     e.stopPropagation();
     e.preventDefault();
     e.currentTarget.setPointerCapture(e.pointerId);
 
-    const pt = toCanvasPoint(e.clientX, e.clientY);
-    const stroke: DraftStroke = {
-      points: drawSession.tool === "line" ? [pt, pt] : [pt],
+    const rawPt = toCanvasPoint(e.clientX, e.clientY);
+    const pt: Point = {
+      ...rawPt,
+      p: e.pointerType === "mouse" ? 0.5 : e.pressure || 0.5,
+    };
+    setCursorFlowPos(pt);
+
+    if (drawSession.tool === "eraser") {
+      isErasingRef.current = true;
+      eraseSnapshotRef.current = null;
+      eraseAt(pt);
+      return;
+    }
+
+    const isStraight = drawSession.straightLine || e.shiftKey;
+    const brush: DrawBrushType = drawSession.brushType || "pen";
+    const stroke: StrokeInput = {
+      points: isStraight ? [pt, pt] : [pt],
       color: drawSession.color,
       stroke_width: drawSession.strokeWidth,
-      dash_style: drawSession.dashStyle,
+      dash_style: getBrushPreset(brush).supportsDash
+        ? drawSession.dashStyle
+        : "solid",
+      brush_type: brush,
+      opacity: drawSession.opacity,
     };
     isDrawingRef.current = true;
     activeStrokeRef.current = stroke;
@@ -171,14 +342,38 @@ export default function ImageDrawOverlay() {
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (panStartRef.current) {
+      e.stopPropagation();
+      const { clientX, clientY, vp } = panStartRef.current;
+      setViewport({
+        x: vp.x + (e.clientX - clientX),
+        y: vp.y + (e.clientY - clientY),
+        zoom: vp.zoom,
+      });
+      return;
+    }
+
+    if (isPanning) return;
+
+    const pt = toCanvasPoint(e.clientX, e.clientY);
+    setCursorFlowPos(pt);
+
+    if (isErasingRef.current) {
+      e.stopPropagation();
+      eraseAt(pt);
+      return;
+    }
+
     if (!isDrawingRef.current || !activeStrokeRef.current) return;
     e.stopPropagation();
-    const pt = toCanvasPoint(e.clientX, e.clientY);
     const cur = activeStrokeRef.current;
 
-    if (drawSession.tool === "line") {
+    if (drawSession.straightLine || e.shiftKey) {
       const start = cur.points[0];
-      let end = pt;
+      let end: Point = {
+        ...pt,
+        p: e.pointerType === "mouse" ? 0.5 : e.pressure || 0.5,
+      };
       if (e.shiftKey) {
         const dx = pt.x - start.x;
         const dy = pt.y - start.y;
@@ -188,6 +383,7 @@ export default function ImageDrawOverlay() {
         end = {
           x: start.x + len * Math.cos(angle),
           y: start.y + len * Math.sin(angle),
+          p: end.p,
         };
       }
       const next = { ...cur, points: [start, end] };
@@ -196,197 +392,154 @@ export default function ImageDrawOverlay() {
       return;
     }
 
-    const last = cur.points[cur.points.length - 1];
-    const minDist = Math.max(1.5, 2 / (viewport.zoom || 1));
-    if (Math.hypot(pt.x - last.x, pt.y - last.y) < minDist) {
-      return;
+    const coalesced = e.nativeEvent.getCoalescedEvents?.() || [e.nativeEvent];
+    const minDist = Math.max(0.8, 1.2 / (viewport.zoom || 1));
+    let nextPts = cur.points;
+    let changed = false;
+
+    for (const evt of coalesced) {
+      const cPt = toCanvasPoint(evt.clientX, evt.clientY);
+      const last = nextPts[nextPts.length - 1];
+      if (Math.hypot(cPt.x - last.x, cPt.y - last.y) < minDist) {
+        continue;
+      }
+      if (!changed) {
+        nextPts = [...nextPts];
+        changed = true;
+      }
+      nextPts.push({
+        ...cPt,
+        p: evt.pointerType === "mouse" ? 0.5 : evt.pressure || 0.5,
+      });
     }
-    const next = { ...cur, points: [...cur.points, pt] };
+
+    if (!changed) return;
+    const next = { ...cur, points: nextPts };
     activeStrokeRef.current = next;
     setActiveStroke(next);
   };
 
-  const finishStroke = () => {
+  const finishPointer = () => {
+    if (panStartRef.current) {
+      panStartRef.current = null;
+      setIsMiddlePanning(false);
+      return;
+    }
+
+    if (isErasingRef.current) {
+      isErasingRef.current = false;
+      if (eraseSnapshotRef.current) {
+        const snap = eraseSnapshotRef.current;
+        eraseSnapshotRef.current = null;
+        setUndoStack((prev) => [...prev, snap]);
+        setRedoStack([]);
+      }
+      return;
+    }
+
     if (!isDrawingRef.current || !activeStrokeRef.current) return;
     isDrawingRef.current = false;
     const finished = activeStrokeRef.current;
     activeStrokeRef.current = null;
     setActiveStroke(null);
 
+    const brush = normalizeBrushType(finished.brush_type);
+    const sw = finished.stroke_width || 4;
+    const isDashed =
+      finished.dash_style && finished.dash_style.toLowerCase() !== "solid";
+    const outline =
+      !isDashed && finished.points.length >= 2
+        ? computeStrokeOutline(finished.points, brush, sw)
+        : undefined;
+
     const simplified =
-      drawSession.tool === "freehand" && finished.points.length > 2
-        ? simplifyPoints(finished.points, 1.2)
+      !drawSession.straightLine && finished.points.length > 2
+        ? simplifyPoints(finished.points, 0.8)
         : finished.points;
 
-    setDraftStrokes((prev) => [...prev, { ...finished, points: simplified }]);
+    const prevStrokes = strokesRef.current;
+    const nextStrokes = [
+      ...prevStrokes,
+      {
+        ...finished,
+        points: simplified,
+        ...(outline && outline.length >= 3 ? { outline } : {}),
+      },
+    ];
+    setUndoStack((prev) => [...prev, prevStrokes]);
+    setRedoStack([]);
+    syncStrokes(nextStrokes);
   };
 
-  const renderedStrokes = activeStroke
-    ? [...draftStrokes, activeStroke]
-    : draftStrokes;
+  const renderedStrokes = activeStroke ? [...strokes, activeStroke] : strokes;
+  const eraserRadius =
+    Math.max(6, drawSession.strokeWidth * 0.75) / (viewport.zoom || 1);
 
   return (
-    <div className="absolute inset-0 z-40 pointer-events-auto select-none">
+    <div className="pointer-events-none absolute inset-0 z-20 select-none">
       <div
+        ref={captureRef}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
-        onPointerUp={finishStroke}
-        onPointerCancel={finishStroke}
-        className="absolute inset-0 cursor-crosshair touch-none"
+        onPointerUp={finishPointer}
+        onPointerCancel={finishPointer}
+        onPointerLeave={() => setCursorFlowPos(null)}
+        className={cn(
+          "absolute inset-0 touch-none",
+          isPanning
+            ? "pointer-events-none cursor-grab"
+            : isMiddlePanning
+            ? "pointer-events-auto cursor-grabbing"
+            : "pointer-events-auto cursor-crosshair"
+        )}
       >
         <svg className="w-full h-full overflow-visible pointer-events-none">
           <g
             transform={`translate(${viewport.x}, ${viewport.y}) scale(${viewport.zoom})`}
           >
-            {renderedStrokes.map((s, idx) => {
-              const dash = getSvgDashArray(s.dash_style, s.stroke_width, "round");
-              if (s.points.length === 1) {
-                return (
-                  <circle
-                    key={idx}
-                    cx={s.points[0].x}
-                    cy={s.points[0].y}
-                    r={s.stroke_width / 2}
-                    fill={s.color}
-                  />
-                );
-              }
-              return (
-                <path
-                  key={idx}
-                  d={buildSmoothSvgPath(s.points, drawSession.smooth)}
-                  fill="none"
-                  stroke={s.color}
-                  strokeWidth={s.stroke_width}
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeDasharray={dash}
-                />
-              );
-            })}
+            {renderedStrokes.map((s, idx) =>
+              renderDrawStrokeSvg({
+                key: idx,
+                points: s.points,
+                outline: s.outline,
+                color: resolveColor(s.color, "#ffffff"),
+                strokeWidth: s.stroke_width || 4,
+                dashStyle: s.dash_style,
+                brushType: s.brush_type,
+                opacity: s.opacity,
+                smooth: drawSession.smooth,
+              })
+            )}
+            {!isPanning && drawSession.tool === "eraser" && cursorFlowPos && (
+              <circle
+                cx={cursorFlowPos.x}
+                cy={cursorFlowPos.y}
+                r={eraserRadius}
+                fill="none"
+                stroke="#f472b6"
+                strokeWidth={1.5 / (viewport.zoom || 1)}
+                strokeDasharray={`${3 / (viewport.zoom || 1)} ${
+                  3 / (viewport.zoom || 1)
+                }`}
+              />
+            )}
           </g>
         </svg>
       </div>
 
-      <div
-        onPointerDown={(e) => e.stopPropagation()}
-        className="absolute top-3 left-1/2 -translate-x-1/2 z-50 bg-popover text-popover-foreground border border-border rounded-lg shadow-md px-3 py-1.5 flex items-center gap-2.5 flex-wrap max-w-[calc(100%-24px)]"
-      >
-        <div className="flex items-center rounded-md border border-border overflow-hidden">
-          <button
-            type="button"
-            onClick={() => updateDrawSession({ tool: "freehand" })}
-            className={`px-2 py-1 text-xs cursor-pointer ${
-              drawSession.tool === "freehand"
-                ? "bg-accent text-accent-foreground font-medium"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            Freehand
-          </button>
-          <button
-            type="button"
-            onClick={() => updateDrawSession({ tool: "line" })}
-            className={`px-2 py-1 text-xs cursor-pointer ${
-              drawSession.tool === "line"
-                ? "bg-accent text-accent-foreground font-medium"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            Straight
-          </button>
-        </div>
-
-        <label
-          className="flex items-center gap-1.5 text-xs text-muted-foreground cursor-pointer"
-          title="Stroke color"
-        >
-          <input
-            type="color"
-            value={drawSession.color}
-            onChange={(e) => updateDrawSession({ color: e.target.value })}
-            className="w-6 h-6 rounded border border-input bg-transparent cursor-pointer p-0"
-          />
-        </label>
-
-        <div className="flex items-center gap-1.5">
-          <input
-            type="range"
-            min={1}
-            max={32}
-            step={1}
-            value={drawSession.strokeWidth}
-            onChange={(e) =>
-              updateDrawSession({
-                strokeWidth: parseInt(e.target.value) || 1,
-              })
-            }
-            className="w-20 accent-primary h-1.5 bg-muted rounded cursor-pointer"
-          />
-          <span className="text-xs font-mono text-muted-foreground w-8">
-            {drawSession.strokeWidth}px
-          </span>
-        </div>
-
-        <Select
-          value={drawSession.dashStyle}
-          onValueChange={(val: "solid" | "dashed" | "dotted") =>
-            updateDrawSession({ dashStyle: val })
-          }
-        >
-          <SelectTrigger className="h-7 w-24 text-xs">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="solid">Solid</SelectItem>
-            <SelectItem value="dashed">Dashed</SelectItem>
-            <SelectItem value="dotted">Dotted</SelectItem>
-          </SelectContent>
-        </Select>
-
-        <div className="flex items-center gap-1 border-l border-border pl-2">
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="h-7 px-2 text-xs"
-            disabled={draftStrokes.length === 0}
-            onClick={() => setDraftStrokes((prev) => prev.slice(0, -1))}
-          >
-            Undo
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="h-7 px-2 text-xs"
-            disabled={draftStrokes.length === 0}
-            onClick={() => setDraftStrokes([])}
-          >
-            Clear
-          </Button>
-        </div>
-
-        <div className="flex items-center gap-1.5 border-l border-border pl-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="h-7 px-2.5 text-xs"
-            onClick={stopDrawMode}
-          >
-            Cancel
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            className="h-7 px-3 text-xs"
-            onClick={handleCommit}
-          >
-            Done
-          </Button>
-        </div>
-      </div>
+      <ImageDrawPopout
+        strokeCount={strokes.length}
+        canUndo={undoStack.length > 0}
+        canRedo={redoStack.length > 0}
+        isPanning={isPanning}
+        onTogglePan={onTogglePan}
+        onResumeDraw={onResumeDraw}
+        onUndo={handleUndo}
+        onRedo={handleRedo}
+        onClear={handleClear}
+        onCancel={stopDrawMode}
+        onDone={handleCommit}
+      />
     </div>
   );
 }

@@ -39,6 +39,137 @@ import {
   LayerRenderProps,
 } from "./types";
 
+export function getTextAlignment(
+  textAlign?: string,
+  verticalAlign?: string
+): { hAlign: "left" | "center" | "right"; vAlign: "top" | "middle" | "bottom" } {
+  let hAlign: "left" | "center" | "right" = "left";
+  let vAlign: "top" | "middle" | "bottom" = "middle";
+
+  if (verticalAlign) {
+    const normV = verticalAlign.trim().toLowerCase();
+    if (normV === "top" || normV === "middle" || normV === "bottom") {
+      vAlign = normV;
+    }
+  }
+
+  const rawAlign = String(textAlign || "left")
+    .trim()
+    .toLowerCase();
+  if (rawAlign.includes("top")) vAlign = "top";
+  else if (rawAlign.includes("bottom")) vAlign = "bottom";
+
+  if (rawAlign.includes("right")) hAlign = "right";
+  else if (rawAlign.includes("center") || rawAlign === "middle")
+    hAlign = "center";
+
+  return { hAlign, vAlign };
+}
+
+export function resolveTextFontWeight(
+  fontFamily?: string,
+  fontWeight?: string
+): string {
+  const fam = (fontFamily || "").toLowerCase();
+  if (fam.includes("bebas") || fam.includes("press start")) {
+    return "normal";
+  }
+  return fontWeight || "normal";
+}
+
+export function getTextStrokeStyle(
+  strokeWidth?: number,
+  strokeColor?: string
+): Pick<React.CSSProperties, "WebkitTextStroke" | "paintOrder"> {
+  if (strokeWidth && strokeWidth > 0 && strokeColor) {
+    const sw = Math.min(8, strokeWidth);
+    return {
+      WebkitTextStroke: `${sw * 2}px ${strokeColor}`,
+      paintOrder: "stroke fill",
+    };
+  }
+  return {};
+}
+
+let measureCanvasCtx: CanvasRenderingContext2D | null | undefined;
+
+function getMeasureCanvasContext(): CanvasRenderingContext2D | null {
+  if (measureCanvasCtx !== undefined) return measureCanvasCtx;
+  if (typeof document === "undefined") {
+    measureCanvasCtx = null;
+    return null;
+  }
+  const canvas = document.createElement("canvas");
+  measureCanvasCtx = canvas.getContext("2d");
+  return measureCanvasCtx;
+}
+
+export function measureAutoFitFontSize(
+  text: string,
+  baseFontSize: number,
+  maxWidth: number,
+  fontFamily: string,
+  fontWeight: string,
+  fontStyle: string,
+  letterSpacing: number
+): number {
+  if (!text || maxWidth <= 10 || baseFontSize <= 8) {
+    return baseFontSize;
+  }
+
+  const lines = text.split("\n");
+  const ctx = getMeasureCanvasContext();
+  if (ctx) {
+    const resolvedFamily =
+      !fontFamily || fontFamily === "inherit"
+        ? "Inter, sans-serif"
+        : fontFamily;
+    const measureMaxWidth = (size: number) => {
+      ctx.font = `${fontStyle} ${fontWeight} ${size}px ${resolvedFamily}`;
+      let widest = 0;
+      for (const line of lines) {
+        const count = Array.from(line).length;
+        const extra =
+          count > 1 && letterSpacing ? (count - 1) * letterSpacing : 0;
+        const w = Math.max(0, ctx.measureText(line).width + extra);
+        if (w > widest) widest = w;
+      }
+      return widest;
+    };
+
+    if (measureMaxWidth(baseFontSize) <= maxWidth) {
+      return baseFontSize;
+    }
+
+    let lo = 8;
+    let hi = Math.ceil(baseFontSize) - 1;
+    let best = lo;
+    while (lo <= hi) {
+      const mid = Math.floor((lo + hi) / 2);
+      if (measureMaxWidth(mid) <= maxWidth) {
+        best = mid;
+        lo = mid + 1;
+      } else {
+        hi = mid - 1;
+      }
+    }
+    return best;
+  }
+
+  const longestLineLen = Math.max(
+    ...lines.map((line) => Array.from(line).length)
+  );
+  const approxCharWidth = baseFontSize * 0.56;
+  const estimatedWidth = longestLineLen * approxCharWidth;
+  if (estimatedWidth > maxWidth) {
+    return Math.max(
+      8,
+      Math.floor(maxWidth / Math.max(1, longestLineLen) / 0.56)
+    );
+  }
+  return baseFontSize;
+}
+
 function TextCanvas({
   layer,
   sampleData,
@@ -49,18 +180,14 @@ function TextCanvas({
   setDraftText,
   onUpdateLayer,
 }: LayerRenderProps) {
-  const rawAlign = String(layer.text_align || "left").toLowerCase();
-  let hAlign: "left" | "center" | "right" = "left";
-  let vAlign: "top" | "middle" | "bottom" =
-    (layer.vertical_align as any) || "middle";
-
-  if (rawAlign.includes("top")) vAlign = "top";
-  else if (rawAlign.includes("bottom")) vAlign = "bottom";
-
-  if (rawAlign.includes("right")) hAlign = "right";
-  else if (rawAlign.includes("center") || rawAlign === "middle")
-    hAlign = "center";
-  else hAlign = "left";
+  const { hAlign, vAlign } = getTextAlignment(
+    layer.text_align,
+    layer.vertical_align
+  );
+  const fontWeight = resolveTextFontWeight(
+    layer.font_family,
+    layer.font_weight
+  );
 
   if (isEditingText) {
     return (
@@ -83,10 +210,12 @@ function TextCanvas({
         style={{
           fontSize: `${layer.font_size || 16}px`,
           fontFamily: layer.font_family || "inherit",
-          fontWeight: layer.font_family?.toLowerCase().includes("bebas")
-            ? "normal"
-            : layer.font_weight || "normal",
+          fontWeight,
           fontStyle: layer.font_style || "normal",
+          lineHeight: layer.line_height || 1.25,
+          letterSpacing: layer.letter_spacing
+            ? `${layer.letter_spacing}px`
+            : undefined,
           textAlign: hAlign,
         }}
       />
@@ -108,14 +237,15 @@ function TextCanvas({
 
   let fontSize = layer.font_size || 16;
   if (layer.auto_fit && renderedText.length > 0 && layer.width > 0) {
-    const approxCharWidth = fontSize * 0.56;
-    const estimatedWidth = renderedText.length * approxCharWidth;
-    if (estimatedWidth > layer.width) {
-      fontSize = Math.max(
-        10,
-        Math.floor(layer.width / Math.max(1, renderedText.length) / 0.56)
-      );
-    }
+    fontSize = measureAutoFitFontSize(
+      renderedText,
+      fontSize,
+      layer.width,
+      layer.font_family || "inherit",
+      fontWeight,
+      layer.font_style || "normal",
+      layer.letter_spacing || 0
+    );
   }
 
   const alignItems =
@@ -131,9 +261,21 @@ function TextCanvas({
       ? "flex-end"
       : "flex-start";
 
+  const letterSpacingCompensation =
+    layer.letter_spacing && !layer.truncate
+      ? hAlign === "center"
+        ? `translateX(${layer.letter_spacing / 2}px)`
+        : hAlign === "right"
+        ? `translateX(${layer.letter_spacing}px)`
+        : undefined
+      : undefined;
+
   return (
     <div
-      className="w-full h-full flex pointer-events-none overflow-hidden"
+      className={cn(
+        "w-full h-full flex pointer-events-none",
+        layer.truncate ? "overflow-hidden" : "overflow-visible"
+      )}
       style={{
         alignItems,
         justifyContent,
@@ -145,14 +287,13 @@ function TextCanvas({
           maxWidth: "100%",
           fontSize: `${fontSize}px`,
           fontFamily: layer.font_family || "inherit",
-          fontWeight: layer.font_family?.toLowerCase().includes("bebas")
-            ? "normal"
-            : layer.font_weight || "normal",
+          fontWeight,
           fontStyle: layer.font_style || "normal",
           lineHeight: layer.line_height || 1.25,
           letterSpacing: layer.letter_spacing
             ? `${layer.letter_spacing}px`
             : undefined,
+          transform: letterSpacingCompensation,
           color: resolveColor(layer.color, "#ffffff"),
           textAlign: hAlign,
           whiteSpace: layer.truncate ? "nowrap" : "pre-wrap",
@@ -160,13 +301,17 @@ function TextCanvas({
           overflowWrap: "break-word",
           textOverflow: layer.truncate ? "ellipsis" : "clip",
           overflow: layer.truncate ? "hidden" : "visible",
-          WebkitTextStroke:
-            layer.stroke_width && layer.stroke_color
-              ? `${layer.stroke_width}px ${resolveColor(layer.stroke_color)}`
+          ...getTextStrokeStyle(
+            layer.stroke_width,
+            layer.stroke_color ? resolveColor(layer.stroke_color) : undefined
+          ),
+          textShadow:
+            layer.shadow_color || (layer.shadow_blur && layer.shadow_blur > 0)
+              ? `2px 2px ${layer.shadow_blur || 4}px ${resolveColor(
+                  layer.shadow_color,
+                  "rgba(0,0,0,0.6)"
+                )}`
               : undefined,
-          textShadow: layer.shadow_color
-            ? `0 0 ${layer.shadow_blur || 4}px ${layer.shadow_color}`
-            : undefined,
         }}
       >
         {renderedText}
@@ -176,19 +321,10 @@ function TextCanvas({
 }
 
 function TextSettings({ layer, onUpdate }: LayerInspectorProps) {
-  const raw = (layer.text_align || "left").toLowerCase();
-  const hAlign = raw.includes("right")
-    ? "right"
-    : raw.includes("center") || raw === "middle"
-    ? "center"
-    : "left";
-  const vAlign = layer.vertical_align
-    ? layer.vertical_align.toLowerCase()
-    : raw.includes("top")
-    ? "top"
-    : raw.includes("bottom")
-    ? "bottom"
-    : "middle";
+  const { hAlign, vAlign } = getTextAlignment(
+    layer.text_align,
+    layer.vertical_align
+  );
 
   const isItalic = layer.font_style === "italic";
   const currentCase = layer.text_transform || "none";

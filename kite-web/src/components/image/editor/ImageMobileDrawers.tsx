@@ -192,8 +192,8 @@ export function ImageSettingsDrawer({
     <Drawer open={open} onOpenChange={onOpenChange}>
       <DrawerContent className={DRAWER_CONTENT_CLASS}>
         <DrawerHeaderRow
-          title="Editor Settings"
-          description="Configure workspace guides, snapping, and grid styling."
+          title="Canvas Settings"
+          description="Configure canvas dimensions, rounding, and preview data."
         />
         <div className="flex-1 min-h-0 overflow-hidden">
           <SettingsTab hideHeader />

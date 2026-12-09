@@ -271,13 +271,18 @@ export function simplifyPoints(pts: Point[], epsilon = 1.2): Point[] {
   return [pts[0], pts[last]];
 }
 
+export interface StrokeInput {
+  points: Point[];
+  outline?: Point[];
+  color?: string;
+  stroke_width?: number;
+  dash_style?: string;
+  brush_type?: string;
+  opacity?: number;
+}
+
 export function normalizeStrokesToLayerBox(
-  strokes: Array<{
-    points: Point[];
-    color?: string;
-    stroke_width?: number;
-    dash_style?: string;
-  }>
+  strokes: StrokeInput[]
 ): {
   x: number;
   y: number;
@@ -292,33 +297,61 @@ export function normalizeStrokesToLayerBox(
   let minY = Infinity;
   let maxX = -Infinity;
   let maxY = -Infinity;
-  let maxStroke = 4;
 
   for (const s of nonEmpty) {
-    maxStroke = Math.max(maxStroke, s.stroke_width || 4);
+    const sw = s.stroke_width || 4;
+    const hasOutline = Boolean(s.outline && s.outline.length >= 3);
+    let extraSpread = 0;
+    if (s.brush_type === "spray") {
+      extraSpread = Math.ceil(sw * 1.1);
+    } else if (s.brush_type === "crayon") {
+      extraSpread = Math.ceil(sw * 0.45);
+    } else if (s.brush_type === "brush") {
+      extraSpread = Math.ceil(sw * 0.25);
+    }
+    const pad = (hasOutline ? 4 : Math.ceil(sw / 2) + 4) + extraSpread;
+
     for (const p of s.points) {
-      if (p.x < minX) minX = p.x;
-      if (p.y < minY) minY = p.y;
-      if (p.x > maxX) maxX = p.x;
-      if (p.y > maxY) maxY = p.y;
+      if (p.x - pad < minX) minX = p.x - pad;
+      if (p.y - pad < minY) minY = p.y - pad;
+      if (p.x + pad > maxX) maxX = p.x + pad;
+      if (p.y + pad > maxY) maxY = p.y + pad;
+    }
+    if (hasOutline && s.outline) {
+      for (const p of s.outline) {
+        if (p.x - 4 < minX) minX = p.x - 4;
+        if (p.y - 4 < minY) minY = p.y - 4;
+        if (p.x + 4 > maxX) maxX = p.x + 4;
+        if (p.y + 4 > maxY) maxY = p.y + 4;
+      }
     }
   }
 
-  const pad = Math.ceil(maxStroke / 2) + 4;
-  const rawW = Math.max(20, Math.round(maxX - minX + pad * 2));
-  const rawH = Math.max(20, Math.round(maxY - minY + pad * 2));
+  const rawW = Math.max(20, Math.round(maxX - minX));
+  const rawH = Math.max(20, Math.round(maxY - minY));
 
-  const x = Math.round(minX - pad - Math.max(0, (rawW - (maxX - minX + pad * 2)) / 2));
-  const y = Math.round(minY - pad - Math.max(0, (rawH - (maxY - minY + pad * 2)) / 2));
+  const x = Math.round(minX - Math.max(0, (rawW - (maxX - minX)) / 2));
+  const y = Math.round(minY - Math.max(0, (rawH - (maxY - minY)) / 2));
 
   const normalizedStrokes: DrawStroke[] = nonEmpty.map((s) => ({
     points: s.points.map((p) => ({
       x: Number(((p.x - x) / rawW).toFixed(4)),
       y: Number(((p.y - y) / rawH).toFixed(4)),
+      ...(p.p !== undefined ? { p: Number(p.p.toFixed(3)) } : {}),
     })),
+    ...(s.outline && s.outline.length >= 3
+      ? {
+          outline: s.outline.map((p) => ({
+            x: Number(((p.x - x) / rawW).toFixed(4)),
+            y: Number(((p.y - y) / rawH).toFixed(4)),
+          })),
+        }
+      : {}),
     color: s.color,
     stroke_width: s.stroke_width,
     dash_style: s.dash_style,
+    brush_type: s.brush_type,
+    opacity: s.opacity,
   }));
 
   return { x, y, width: rawW, height: rawH, strokes: normalizedStrokes };
@@ -326,7 +359,7 @@ export function normalizeStrokesToLayerBox(
 
 export function denormalizeDrawStrokes(
   layer: Layer
-): Array<{ points: Point[]; color?: string; stroke_width?: number; dash_style?: string }> {
+): StrokeInput[] {
   const w = Math.max(1, layer.width || 1);
   const h = Math.max(1, layer.height || 1);
   const x = layer.x || 0;
@@ -335,9 +368,20 @@ export function denormalizeDrawStrokes(
     points: s.points.map((p) => ({
       x: x + p.x * w,
       y: y + p.y * h,
+      ...(p.p !== undefined ? { p: p.p } : {}),
     })),
+    ...(s.outline && s.outline.length >= 3
+      ? {
+          outline: s.outline.map((p) => ({
+            x: x + p.x * w,
+            y: y + p.y * h,
+          })),
+        }
+      : {}),
     color: s.color || layer.color,
     stroke_width: s.stroke_width || layer.stroke_width,
     dash_style: s.dash_style || layer.dash_style,
+    brush_type: s.brush_type || layer.brush_type,
+    opacity: s.opacity,
   }));
 }

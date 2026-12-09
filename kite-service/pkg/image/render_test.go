@@ -691,3 +691,199 @@ func TestLineAndDrawLayerRendering(t *testing.T) {
 		t.Fatalf("expected bright dot stroke at (290,175), got r=%d g=%d b=%d", rDot>>8, gDot>>8, bDot>>8)
 	}
 }
+
+func TestRenderDrawBrushTypes(t *testing.T) {
+	smoothTrue := true
+	brushes := []string{"pen", "pencil", "marker", "highlighter", "brush", "crayon", "spray"}
+	strokes := make([]DrawStroke, 0, len(brushes)+1)
+	for i, b := range brushes {
+		y := 0.1 + float64(i)*0.12
+		strokes = append(strokes, DrawStroke{
+			BrushType:   b,
+			Color:       "#f97316",
+			StrokeWidth: 10,
+			Opacity:     0.9,
+			Points: []Point{
+				{X: 0.08, Y: y},
+				{X: 0.5, Y: y + 0.03},
+				{X: 0.92, Y: y},
+			},
+		})
+	}
+	strokes = append(strokes, DrawStroke{
+		BrushType:   "spray",
+		Color:       "#38bdf8",
+		StrokeWidth: 14,
+		Points:      []Point{{X: 0.5, Y: 0.92}},
+	})
+
+	data := &ImageData{
+		Version: 1,
+		Layers: []Layer{
+			{
+				ID:      "bg",
+				Type:    LayerTypeBackground,
+				Visible: true,
+				X:       0, Y: 0, Width: 400, Height: 240,
+				FillType: "solid",
+				Color:    "#0f172a",
+			},
+			{
+				ID:      "draw_brushes",
+				Type:    LayerTypeDraw,
+				Visible: true,
+				X:       20, Y: 10, Width: 360, Height: 220,
+				Smooth:  &smoothTrue,
+				Strokes: strokes,
+			},
+		},
+	}
+
+	pngBytes, ext, err := RenderImage(400, 240, "png", data, nil)
+	if err != nil {
+		t.Fatalf("RenderImage failed: %v", err)
+	}
+	if ext != "png" || len(pngBytes) == 0 {
+		t.Fatalf("expected non-empty png, got ext=%q len=%d", ext, len(pngBytes))
+	}
+
+	img, _, err := image.Decode(bytes.NewReader(pngBytes))
+	if err != nil {
+		t.Fatalf("failed to decode output PNG: %v", err)
+	}
+
+	// Verify pen midpoint at (200, 38) rendered non-background orange pixel
+	rMid, gMid, _, _ := img.At(200, 38).RGBA()
+	if rMid>>8 < 180 || gMid>>8 < 70 {
+		t.Fatalf("expected orange draw stroke pixel near (200,38), got r=%d g=%d", rMid>>8, gMid>>8)
+	}
+}
+
+func TestRenderDrawStrokeOutlinePolygon(t *testing.T) {
+	data := &ImageData{
+		Version:      1,
+		BorderRadius: 29,
+		Layers: []Layer{
+			{
+				ID:       "bg",
+				Type:     LayerTypeBackground,
+				Visible:  true,
+				X:        0, Y: 0, Width: 240, Height: 140,
+				FillType:     "solid",
+				Color:        "#0f172a",
+				BorderRadius: 29,
+			},
+			{
+				ID:       "avatar",
+				Type:     LayerTypeImage,
+				Visible:  true,
+				X:        10, Y: 10, Width: 60, Height: 60,
+				Mask:     "circle",
+				ImageURL: DefaultPlaceholderPhoto,
+			},
+			{
+				ID:      "draw_outline",
+				Type:    LayerTypeDraw,
+				Visible: true,
+				X:       20, Y: 20, Width: 200, Height: 100,
+				Strokes: []DrawStroke{
+					{
+						BrushType:   "brush",
+						Color:       "#22c55e",
+						StrokeWidth: 16,
+						Opacity:     1,
+						Points: []Point{
+							{X: 0.15, Y: 0.5, P: 0.4},
+							{X: 0.5, Y: 0.35, P: 0.8},
+							{X: 0.85, Y: 0.65, P: 0.5},
+						},
+						Outline: []Point{
+							{X: 0.12, Y: 0.42},
+							{X: 0.5, Y: 0.25},
+							{X: 0.88, Y: 0.56},
+							{X: 0.85, Y: 0.72},
+							{X: 0.5, Y: 0.45},
+							{X: 0.14, Y: 0.58},
+						},
+					},
+				},
+			},
+		},
+	}
+
+	pngBytes, ext, err := RenderImage(240, 140, "png", data, nil)
+	if err != nil {
+		t.Fatalf("RenderImage failed: %v", err)
+	}
+	if ext != "png" || len(pngBytes) == 0 {
+		t.Fatalf("expected non-empty png")
+	}
+
+	img, _, err := image.Decode(bytes.NewReader(pngBytes))
+	if err != nil {
+		t.Fatalf("decode failed: %v", err)
+	}
+
+	// Center of draw curve (20 + 0.5*200 = 120, 20 + 0.35*100 = 55) must be green
+	_, gMid, bMid, _ := img.At(120, 55).RGBA()
+	if gMid>>8 < 140 || bMid>>8 > 120 {
+		t.Fatalf("expected green filled outline polygon at (120,55), got g=%d b=%d", gMid>>8, bMid>>8)
+	}
+}
+
+func TestRenderTextSmoothOutline(t *testing.T) {
+	data := &ImageData{
+		Version: 1,
+		Layers: []Layer{
+			{
+				ID:       "bg",
+				Type:     LayerTypeBackground,
+				Visible:  true,
+				X:        0, Y: 0, Width: 240, Height: 120,
+				FillType: "solid",
+				Color:    "#3b82f6",
+			},
+			{
+				ID:            "txt",
+				Type:          LayerTypeText,
+				Visible:       true,
+				X:             20, Y: 20, Width: 200, Height: 80,
+				Content:       "O",
+				FontFamily:    "Montserrat, sans-serif",
+				FontSize:      56,
+				FontWeight:    "bold",
+				Color:         "#ffffff",
+				TextAlign:     "center",
+				VerticalAlign: "middle",
+				StrokeWidth:   4,
+				StrokeColor:   "#000000",
+			},
+		},
+	}
+
+	pngBytes, err := RenderPNG(240, 120, data, nil)
+	if err != nil {
+		t.Fatalf("RenderPNG failed: %v", err)
+	}
+
+	img, _, err := image.Decode(bytes.NewReader(pngBytes))
+	if err != nil {
+		t.Fatalf("decode failed: %v", err)
+	}
+
+	darkPixels := 0
+	whitePixels := 0
+	for y := 25; y < 95; y++ {
+		for x := 80; x < 160; x++ {
+			r, g, b, _ := img.At(x, y).RGBA()
+			if r>>8 < 20 && g>>8 < 20 && b>>8 < 20 {
+				darkPixels++
+			} else if r>>8 > 240 && g>>8 > 240 && b>>8 > 240 {
+				whitePixels++
+			}
+		}
+	}
+	if whitePixels < 50 || darkPixels < 80 {
+		t.Fatalf("expected substantial white fill (%d) and dark outline (%d) pixels", whitePixels, darkPixels)
+	}
+}

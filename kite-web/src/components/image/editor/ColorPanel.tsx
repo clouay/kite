@@ -688,6 +688,7 @@ export function ColorPanelBody({
         a.badge_color,
       ].forEach(add);
       l.gradient?.stops?.forEach((s) => add(s.color));
+      l.strokes?.forEach((s) => add(s.color));
     }
     return Array.from(set);
     // eslint-disable-next-line react-hooks/exhaustive-deps

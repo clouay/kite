@@ -36,13 +36,17 @@ const (
 type Point struct {
 	X float64 `json:"x"`
 	Y float64 `json:"y"`
+	P float64 `json:"p,omitempty"`
 }
 
 type DrawStroke struct {
 	Points      []Point `json:"points"`
+	Outline     []Point `json:"outline,omitempty"`
 	Color       string  `json:"color,omitempty"`
 	StrokeWidth float64 `json:"stroke_width,omitempty"`
 	DashStyle   string  `json:"dash_style,omitempty"`
+	BrushType   string  `json:"brush_type,omitempty"`
+	Opacity     float64 `json:"opacity,omitempty"`
 }
 
 type GradientStop struct {
@@ -147,6 +151,7 @@ type Layer struct {
 	EndCap    string       `json:"end_cap,omitempty"`
 	Curve     float64      `json:"curve,omitempty"`
 	Smooth    *bool        `json:"smooth,omitempty"`
+	BrushType string       `json:"brush_type,omitempty"`
 	Points    []Point      `json:"points,omitempty"`
 	Strokes   []DrawStroke `json:"strokes,omitempty"`
 }

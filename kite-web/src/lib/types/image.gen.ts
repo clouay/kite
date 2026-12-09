@@ -23,12 +23,16 @@ export const LayerTypeDraw: LayerType = "draw";
 export interface Point {
   x: number /* float64 */;
   y: number /* float64 */;
+  p?: number /* float64 */;
 }
 export interface DrawStroke {
   points: Point[];
+  outline?: Point[];
   color?: string;
   stroke_width?: number /* float64 */;
   dash_style?: string;
+  brush_type?: string;
+  opacity?: number /* float64 */;
 }
 export interface GradientStop {
   offset: number /* float64 */;
@@ -122,6 +126,7 @@ export interface Layer {
   end_cap?: string;
   curve?: number /* float64 */;
   smooth?: boolean;
+  brush_type?: string;
   points?: Point[];
   strokes?: DrawStroke[];
 }

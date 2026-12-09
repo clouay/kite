@@ -9,6 +9,7 @@ import {
   RefreshCwIcon,
 } from "lucide-react";
 import {
+  mergeActiveDrawIntoData,
   normalizeImageFormat,
   useImageEditorStore,
 } from "@/lib/image/state";
@@ -23,7 +24,7 @@ import {
 } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import ThemeSwitch from "@/components/common/ThemeSwitch";
+import EditorSettingsMenu from "@/components/common/EditorSettingsMenu";
 import { toast } from "sonner";
 
 interface Props {
@@ -32,7 +33,6 @@ interface Props {
   onSave: () => void;
   onExit: () => void;
   onOpenOnboarding: () => void;
-  onOpenBetaNotice: () => void;
 }
 
 export default function ImageNav({
@@ -41,10 +41,10 @@ export default function ImageNav({
   onSave,
   onExit,
   onOpenOnboarding,
-  onOpenBetaNotice,
 }: Props) {
   const appId = useAppId();
   const template = useImageEditorStore((s) => s.template);
+  const drawSession = useImageEditorStore((s) => s.drawSession);
   const renderPreviewMutation = useImageTemplateRenderPreviewMutation(appId);
 
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -81,11 +81,12 @@ export default function ImageNav({
     // A failed re-render shouldn't keep showing the last image.
     setPreviewDataUrl(null);
     try {
+      const renderData = mergeActiveDrawIntoData(template.data, drawSession);
       const res = await renderPreviewMutation.mutateAsync({
         width: template.width,
         height: template.height,
         format: normalizeImageFormat(template.format),
-        data: template.data,
+        data: renderData,
         sample_data: template.sample_data || {},
       });
       if (res.success && res.data) {
@@ -186,21 +187,6 @@ export default function ImageNav({
             <span className="text-sm font-medium text-foreground/80 truncate max-w-[180px]">
               {template.name || "Untitled"}
             </span>
-            {IMAGE_EDITOR_BETA && (
-              <button
-                type="button"
-                onClick={onOpenBetaNotice}
-                title="Image editor beta status"
-                className="cursor-pointer shrink-0"
-              >
-                <Badge
-                  variant="secondary"
-                  className="text-[11px] font-normal px-1.5 py-0 h-5 hover:bg-secondary/80 transition-colors"
-                >
-                  Beta
-                </Badge>
-              </button>
-            )}
           </div>
         </div>
 
@@ -217,7 +203,9 @@ export default function ImageNav({
             <span className="hidden md:inline whitespace-nowrap">Preview</span>
           </button>
 
-          <ThemeSwitch />
+          <div data-onboarding="nav-settings">
+            <EditorSettingsMenu editor="image" />
+          </div>
         </div>
       </div>
 

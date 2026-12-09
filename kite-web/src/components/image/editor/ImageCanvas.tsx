@@ -12,15 +12,19 @@ import {
   ControlButton,
   Controls,
   Node,
+  NodeChange,
   NodeProps,
   NodeResizer,
   ReactFlow,
   ReactFlowProvider,
+  ViewportPortal,
   useNodesState,
   useReactFlow,
 } from "@xyflow/react";
 import "@xyflow/react/dist/base.css";
 import {
+  HandIcon,
+  MousePointer2Icon,
   Undo2Icon,
   Redo2Icon,
   Maximize2Icon,
@@ -28,7 +32,13 @@ import {
 } from "lucide-react";
 import { useHookedTheme } from "@/lib/hooks/theme";
 import { useIsMobile } from "@/lib/hooks/use-mobile";
+import { snapToStep, useEditorSettingsStore } from "@/lib/state/editorSettings";
 import { useImageEditorStore } from "@/lib/image/state";
+import {
+  CanvasInteractionMode,
+  loadCanvasInteractionMode,
+  saveCanvasInteractionMode,
+} from "@/lib/image/interactionMode";
 import { Layer } from "@/lib/types/image.gen";
 import { ImageTemplate } from "@/lib/types/wire.gen";
 import { interpolateTemplate } from "@/lib/image/interpolate";
@@ -119,6 +129,7 @@ function ArtboardNode({
   const r = data.borderRadius || 0;
   return (
     <div
+      data-artboard="true"
       className={cn(
         "relative shadow-2xl overflow-hidden pointer-events-auto cursor-pointer select-none transition-all",
         data.selected
@@ -195,8 +206,12 @@ function LayerNode({ id, data, selected }: NodeProps) {
       0
     );
   });
-  const showHoverOutlines = useImageEditorStore(
-    (s) => s.editorPreferences.showHoverOutlines
+  const showHoverOutlines = useEditorSettingsStore(
+    (s) => s.values.showHoverOutlines
+  );
+  const selectedCount = useImageEditorStore((s) => s.selectedLayerIds.length);
+  const drawTargetLayerId = useImageEditorStore(
+    (s) => (s.drawSession.active ? s.drawSession.targetLayerId : null)
   );
   const isHighlighted = useImageEditorStore((s) => s.highlightedLayerId === id);
   const layerDef = getLayerDefinition(layer.type);
@@ -346,6 +361,7 @@ function LayerNode({ id, data, selected }: NodeProps) {
     <div
       ref={nodeRef}
       data-layer-id={id}
+      data-layer-type={layer.type}
       onDoubleClick={(e) => {
         if (layer.type === "text" && !layer.locked) {
           e.stopPropagation();
@@ -357,7 +373,11 @@ function LayerNode({ id, data, selected }: NodeProps) {
         "relative select-none",
         layer.locked ? "cursor-not-allowed pointer-events-none" : "cursor-move",
         selected &&
+          selectedCount <= 1 &&
           "ring-2 ring-primary ring-offset-1 ring-offset-background/50 shadow-sm",
+        selected &&
+          selectedCount > 1 &&
+          "ring-2 ring-primary/90 shadow-sm",
         !selected &&
           !layer.locked &&
           showHoverOutlines &&
@@ -366,7 +386,8 @@ function LayerNode({ id, data, selected }: NodeProps) {
       style={{
         width: `${layer.width}px`,
         height: `${layer.height}px`,
-        opacity: layer.opacity ?? 1,
+        opacity:
+          drawTargetLayerId === id ? 0 : (layer.opacity ?? 1),
       }}
     >
       {isHighlighted && (
@@ -380,7 +401,7 @@ function LayerNode({ id, data, selected }: NodeProps) {
 
       {!layer.locked && (
         <NodeResizer
-          isVisible={selected}
+          isVisible={selected && selectedCount <= 1}
           minWidth={20}
           minHeight={10}
           keepAspectRatio={keepAspectRatio}
@@ -393,7 +414,7 @@ function LayerNode({ id, data, selected }: NodeProps) {
       )}
 
       {/* Canva Rotation Handle */}
-      {selected && !layer.locked && (
+      {selected && selectedCount <= 1 && !layer.locked && (
         <div
           onPointerDown={handleRotatePointerDown}
           className="nodrag nopan touch-none absolute -top-7 [@media(pointer:coarse)]:-top-9 left-1/2 -translate-x-1/2 w-6 h-6 [@media(pointer:coarse)]:w-8 [@media(pointer:coarse)]:h-8 rounded-full bg-background border-2 border-primary shadow-md flex items-center justify-center cursor-grab active:cursor-grabbing z-50 hover:bg-primary hover:text-primary-foreground transition-colors"
@@ -444,12 +465,131 @@ const nodeTypes = {
   layer: LayerNode,
 };
 
+interface BoundingBox {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+function computeSnapAdjustment({
+  box,
+  templateWidth,
+  templateHeight,
+  layers,
+  excludedIds,
+  smartGuides,
+  snapDistance,
+  snapToGrid,
+  gridSnapSize,
+}: {
+  box: BoundingBox;
+  templateWidth: number;
+  templateHeight: number;
+  layers: Layer[];
+  excludedIds: Set<string>;
+  smartGuides: boolean;
+  snapDistance: number;
+  snapToGrid: boolean;
+  gridSnapSize: number;
+}): { adjustX: number; adjustY: number; guides: SnapGuide[] } {
+  let targetX = box.x;
+  let targetY = box.y;
+  const w = box.width || 100;
+  const h = box.height || 50;
+  const threshold = Math.max(1, Math.min(32, snapDistance || 6));
+  const guides: SnapGuide[] = [];
+
+  if (smartGuides) {
+    const vCandidates: number[] = [
+      0,
+      Math.round(templateWidth / 2),
+      templateWidth,
+    ];
+    const hCandidates: number[] = [
+      0,
+      Math.round(templateHeight / 2),
+      templateHeight,
+    ];
+
+    for (const other of layers) {
+      if (
+        excludedIds.has(other.id) ||
+        other.visible === false ||
+        other.type === "background"
+      ) {
+        continue;
+      }
+      vCandidates.push(
+        other.x,
+        Math.round(other.x + other.width / 2),
+        other.x + other.width
+      );
+      hCandidates.push(
+        other.y,
+        Math.round(other.y + other.height / 2),
+        other.y + other.height
+      );
+    }
+
+    for (const candX of vCandidates) {
+      if (Math.abs(targetX - candX) <= threshold) {
+        targetX = candX;
+        guides.push({ orientation: "vertical", position: candX });
+        break;
+      }
+      if (Math.abs(targetX + w / 2 - candX) <= threshold) {
+        targetX = Math.round(candX - w / 2);
+        guides.push({ orientation: "vertical", position: candX });
+        break;
+      }
+      if (Math.abs(targetX + w - candX) <= threshold) {
+        targetX = candX - w;
+        guides.push({ orientation: "vertical", position: candX });
+        break;
+      }
+    }
+
+    for (const candY of hCandidates) {
+      if (Math.abs(targetY - candY) <= threshold) {
+        targetY = candY;
+        guides.push({ orientation: "horizontal", position: candY });
+        break;
+      }
+      if (Math.abs(targetY + h / 2 - candY) <= threshold) {
+        targetY = Math.round(candY - h / 2);
+        guides.push({ orientation: "horizontal", position: candY });
+        break;
+      }
+      if (Math.abs(targetY + h - candY) <= threshold) {
+        targetY = candY - h;
+        guides.push({ orientation: "horizontal", position: candY });
+        break;
+      }
+    }
+  }
+
+  if (snapToGrid) {
+    const gridStep = Math.max(1, gridSnapSize || 18);
+    targetX = snapToStep(targetX, gridStep);
+    targetY = snapToStep(targetY, gridStep);
+  }
+
+  return {
+    adjustX: targetX - box.x,
+    adjustY: targetY - box.y,
+    guides,
+  };
+}
+
 function buildNodes(
   template: any,
   selectedLayerId: string | null,
+  selectedLayerIds: string[],
   snapGuides: SnapGuide[] = []
 ): Node[] {
   const sampleData = template.sample_data || {};
+  const selectedSet = new Set(selectedLayerIds);
   const canvasRadius =
     template.data?.border_radius ??
     template.data?.layers?.find((l: Layer) => l.type === "background")
@@ -475,7 +615,7 @@ function buildNodes(
       snapGuides,
     },
     draggable: false,
-    selectable: true,
+    selectable: false,
     deletable: false,
     zIndex: 0,
   };
@@ -493,8 +633,8 @@ function buildNodes(
         height: `${layer.height}px`,
         zIndex: index + 10,
       },
-      selected: selectedLayerId === layer.id,
-      draggable: !layer.locked,
+      selected: selectedSet.has(layer.id) || selectedLayerId === layer.id,
+      draggable: !layer.locked && layer.type !== "background",
       selectable: !layer.locked,
       deletable: true,
       zIndex: index + 10,
@@ -516,42 +656,110 @@ interface ImageCanvasProps {
   onLayerTap?: (id: string) => void;
 }
 
+interface MultiDragSnapshot {
+  anchorId: string;
+  anchorStartX: number;
+  anchorStartY: number;
+  selectedSet: Set<string>;
+  initialPositions: Map<string, { x: number; y: number }>;
+  bounds: BoundingBox;
+}
+
+interface MarqueeRect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
 function InnerImageCanvas({ apiRef, onLayerTap }: ImageCanvasProps) {
   const { theme } = useHookedTheme();
   const isMobile = useIsMobile();
-  const { fitView } = useReactFlow();
+  const { fitView, screenToFlowPosition } = useReactFlow();
+  const containerRef = useRef<HTMLDivElement>(null);
+
   const undo = useImageEditorStore((s) => s.undo);
   const redo = useImageEditorStore((s) => s.redo);
   const canUndo = useImageEditorStore((s) => s.canUndo());
   const canRedo = useImageEditorStore((s) => s.canRedo());
   const selectedLayerId = useImageEditorStore((s) => s.selectedLayerId);
+  const selectedLayerIds = useImageEditorStore((s) => s.selectedLayerIds);
   const setSelectedLayerId = useImageEditorStore((s) => s.setSelectedLayerId);
+  const setSelectedLayerIds = useImageEditorStore((s) => s.setSelectedLayerIds);
+  const toggleLayerSelection = useImageEditorStore(
+    (s) => s.toggleLayerSelection
+  );
+  const selectAllLayers = useImageEditorStore((s) => s.selectAllLayers);
   const removeLayer = useImageEditorStore((s) => s.removeLayer);
+  const removeLayers = useImageEditorStore((s) => s.removeLayers);
   const duplicateLayer = useImageEditorStore((s) => s.duplicateLayer);
+  const duplicateLayers = useImageEditorStore((s) => s.duplicateLayers);
   const reorderLayer = useImageEditorStore((s) => s.reorderLayer);
   const updateLayerTransient = useImageEditorStore(
     (s) => s.updateLayerTransient
+  );
+  const updateLayersTransient = useImageEditorStore(
+    (s) => s.updateLayersTransient
   );
   const beginAction = useImageEditorStore((s) => s.beginAction);
   const endAction = useImageEditorStore((s) => s.endAction);
   const template = useImageEditorStore((s) => s.template);
   const drawSessionActive = useImageEditorStore((s) => s.drawSession.active);
 
-  const editorPreferences = useImageEditorStore((s) => s.editorPreferences);
+  const settings = useEditorSettingsStore((s) => s.values);
 
+  const [interactionMode, setInteractionMode] =
+    useState<CanvasInteractionMode>("select");
+  const [drawPanMode, setDrawPanMode] = useState(false);
+  const [spacePanning, setSpacePanning] = useState(false);
+  const [marqueeRect, setMarqueeRect] = useState<MarqueeRect | null>(null);
+  const didMarqueeRef = useRef(false);
+  const multiDragRef = useRef<MultiDragSnapshot | null>(null);
+  const drawCommitRef = useRef<(() => void) | null>(null);
   const [snapGuides, setSnapGuides] = useState<SnapGuide[]>([]);
 
+  useEffect(() => {
+    setInteractionMode(loadCanvasInteractionMode());
+  }, []);
+
+  useEffect(() => {
+    if (!drawSessionActive) {
+      setDrawPanMode(false);
+      setSpacePanning(false);
+    }
+  }, [drawSessionActive]);
+
+  const selectInteractionMode = useCallback((mode: CanvasInteractionMode) => {
+    setInteractionMode(mode);
+    saveCanvasInteractionMode(mode);
+  }, []);
+
   const initialNodes = useMemo(
-    () => buildNodes(template, selectedLayerId, snapGuides),
+    () => buildNodes(template, selectedLayerId, selectedLayerIds, snapGuides),
     []
   );
 
   const [nodes, setNodes, onNodesChange] = useNodesState(initialNodes);
   const hasFitted = React.useRef(false);
 
+  const handleNodesChange = useCallback(
+    (changes: NodeChange[]) => {
+      const filtered = changes.filter((c) => c.type !== "select");
+      if (filtered.length > 0) {
+        onNodesChange(filtered);
+      }
+    },
+    [onNodesChange]
+  );
+
   useEffect(() => {
     setNodes((prevNodes) => {
-      const nextNodes = buildNodes(template, selectedLayerId, snapGuides);
+      const nextNodes = buildNodes(
+        template,
+        selectedLayerId,
+        selectedLayerIds,
+        snapGuides
+      );
       return nextNodes.map((n) => {
         const existing = prevNodes.find((p) => p.id === n.id);
         if (existing) {
@@ -574,7 +782,7 @@ function InnerImageCanvas({ apiRef, onLayerTap }: ImageCanvasProps) {
         };
       });
     });
-  }, [template, selectedLayerId, snapGuides, setNodes]);
+  }, [template, selectedLayerId, selectedLayerIds, snapGuides, setNodes]);
 
   useImperativeHandle(
     apiRef,
@@ -598,19 +806,156 @@ function InnerImageCanvas({ apiRef, onLayerTap }: ImageCanvasProps) {
     }
   }, [fitView, isMobile, template.id, template.width, template.height]);
 
+  const groupSelectionBounds = useMemo<BoundingBox | null>(() => {
+    if (selectedLayerIds.length <= 1) return null;
+    const set = new Set(selectedLayerIds);
+    const layers = template.data.layers.filter((l: Layer) => set.has(l.id));
+    if (layers.length <= 1) return null;
+    const minX = Math.min(...layers.map((l: Layer) => l.x));
+    const minY = Math.min(...layers.map((l: Layer) => l.y));
+    const maxX = Math.max(...layers.map((l: Layer) => l.x + l.width));
+    const maxY = Math.max(...layers.map((l: Layer) => l.y + l.height));
+    return {
+      x: minX,
+      y: minY,
+      width: Math.max(1, maxX - minX),
+      height: Math.max(1, maxY - minY),
+    };
+  }, [selectedLayerIds, template.data.layers]);
+
+  const handlePointerDownCapture = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      if (e.button !== 0 || drawSessionActive || isMobile || spacePanning) {
+        return;
+      }
+      const target = e.target as HTMLElement | null;
+      if (!target || !containerRef.current) return;
+      if (
+        target.closest(
+          ".react-flow__controls, .react-flow__panel, .react-flow__resize-control, [data-draw-popout='true'], .nodrag"
+        )
+      ) {
+        return;
+      }
+
+      const isOverForegroundLayer = Boolean(
+        target.closest('[data-layer-id]:not([data-layer-type="background"])')
+      );
+      const isMarqueeSurface =
+        Boolean(
+          target.closest(
+            '.react-flow__pane, [data-artboard="true"], [data-layer-type="background"]'
+          )
+        ) && !isOverForegroundLayer;
+
+      const allowMarquee =
+        e.shiftKey || (interactionMode === "select" && isMarqueeSurface);
+      if (!allowMarquee) return;
+
+      const startClientX = e.clientX;
+      const startClientY = e.clientY;
+      const additive = e.shiftKey;
+      const baseSelection = additive
+        ? [...useImageEditorStore.getState().selectedLayerIds]
+        : [];
+      let draggingMarquee = false;
+
+      const onPointerMove = (moveEvt: PointerEvent) => {
+        const dist = Math.hypot(
+          moveEvt.clientX - startClientX,
+          moveEvt.clientY - startClientY
+        );
+        if (!draggingMarquee && dist < 5) return;
+        draggingMarquee = true;
+        didMarqueeRef.current = true;
+
+        const containerRect = containerRef.current?.getBoundingClientRect();
+        if (!containerRect) return;
+
+        const left = Math.min(startClientX, moveEvt.clientX) - containerRect.left;
+        const top = Math.min(startClientY, moveEvt.clientY) - containerRect.top;
+        const width = Math.abs(moveEvt.clientX - startClientX);
+        const height = Math.abs(moveEvt.clientY - startClientY);
+        setMarqueeRect({ left, top, width, height });
+
+        const p1 = screenToFlowPosition({ x: startClientX, y: startClientY });
+        const p2 = screenToFlowPosition({
+          x: moveEvt.clientX,
+          y: moveEvt.clientY,
+        });
+        const minX = Math.min(p1.x, p2.x);
+        const maxX = Math.max(p1.x, p2.x);
+        const minY = Math.min(p1.y, p2.y);
+        const maxY = Math.max(p1.y, p2.y);
+
+        const layers = useImageEditorStore.getState().template.data
+          .layers as Layer[];
+        const hits: string[] = [];
+        for (const l of layers) {
+          if (l.visible === false || l.locked || l.type === "background") {
+            continue;
+          }
+          const overlaps =
+            l.x <= maxX &&
+            l.x + l.width >= minX &&
+            l.y <= maxY &&
+            l.y + l.height >= minY;
+          if (overlaps) {
+            hits.push(l.id);
+          }
+        }
+
+        const nextSelection = additive
+          ? Array.from(new Set([...baseSelection, ...hits]))
+          : hits;
+        setSelectedLayerIds(nextSelection);
+      };
+
+      const onPointerUp = () => {
+        window.removeEventListener("pointermove", onPointerMove);
+        window.removeEventListener("pointerup", onPointerUp);
+        window.removeEventListener("pointercancel", onPointerUp);
+        setMarqueeRect(null);
+        if (draggingMarquee) {
+          requestAnimationFrame(() => {
+            didMarqueeRef.current = false;
+          });
+        }
+      };
+
+      window.addEventListener("pointermove", onPointerMove);
+      window.addEventListener("pointerup", onPointerUp);
+      window.addEventListener("pointercancel", onPointerUp);
+    },
+    [
+      drawSessionActive,
+      isMobile,
+      spacePanning,
+      interactionMode,
+      screenToFlowPosition,
+      setSelectedLayerIds,
+    ]
+  );
+
   const handleNodeClick = useCallback(
-    (_e: React.MouseEvent, node: Node) => {
+    (e: React.MouseEvent, node: Node) => {
+      if (didMarqueeRef.current) return;
       const targetId = node.id === "artboard" ? "canvas" : node.id;
       if (onLayerTap) {
         onLayerTap(targetId);
+        return;
+      }
+      if ((e.shiftKey || e.ctrlKey || e.metaKey) && node.id !== "artboard") {
+        toggleLayerSelection(node.id);
       } else {
         setSelectedLayerId(targetId);
       }
     },
-    [onLayerTap, setSelectedLayerId]
+    [onLayerTap, setSelectedLayerId, toggleLayerSelection]
   );
 
   const handlePaneClick = useCallback(() => {
+    if (didMarqueeRef.current) return;
     setSelectedLayerId(null);
   }, [setSelectedLayerId]);
 
@@ -618,6 +963,51 @@ function InnerImageCanvas({ apiRef, onLayerTap }: ImageCanvasProps) {
     (_e: any, node: Node) => {
       if (node.id === "artboard") return;
       beginAction();
+
+      const state = useImageEditorStore.getState();
+      const ids = state.selectedLayerIds;
+      if (ids.length > 1 && ids.includes(node.id)) {
+        const selectedSet = new Set(ids);
+        const layers = state.template.data.layers as Layer[];
+        const initialPositions = new Map<string, { x: number; y: number }>();
+        let minX = Infinity;
+        let minY = Infinity;
+        let maxX = -Infinity;
+        let maxY = -Infinity;
+        let anchorStartX = node.position.x;
+        let anchorStartY = node.position.y;
+
+        for (const l of layers) {
+          if (!selectedSet.has(l.id) || l.locked) continue;
+          initialPositions.set(l.id, { x: l.x, y: l.y });
+          if (l.id === node.id) {
+            anchorStartX = l.x;
+            anchorStartY = l.y;
+          }
+          if (l.x < minX) minX = l.x;
+          if (l.y < minY) minY = l.y;
+          if (l.x + l.width > maxX) maxX = l.x + l.width;
+          if (l.y + l.height > maxY) maxY = l.y + l.height;
+        }
+
+        if (initialPositions.size > 1) {
+          multiDragRef.current = {
+            anchorId: node.id,
+            anchorStartX,
+            anchorStartY,
+            selectedSet,
+            initialPositions,
+            bounds: {
+              x: minX,
+              y: minY,
+              width: Math.max(1, maxX - minX),
+              height: Math.max(1, maxY - minY),
+            },
+          };
+          return;
+        }
+      }
+      multiDragRef.current = null;
     },
     [beginAction]
   );
@@ -626,97 +1016,62 @@ function InnerImageCanvas({ apiRef, onLayerTap }: ImageCanvasProps) {
   const handleNodeDrag = useCallback(
     (_e: any, node: Node) => {
       if (node.id === "artboard") return;
-      const SNAP_THRESHOLD = 6;
+
+      const multi = multiDragRef.current;
+      const useSmartGuides = settings.imageSnapMode === "smart";
+      const useGridSnap = settings.imageSnapMode === "grid";
+
+      if (multi && multi.anchorId === node.id) {
+        const rawDx = node.position.x - multi.anchorStartX;
+        const rawDy = node.position.y - multi.anchorStartY;
+        const snap = computeSnapAdjustment({
+          box: {
+            x: multi.bounds.x + rawDx,
+            y: multi.bounds.y + rawDy,
+            width: multi.bounds.width,
+            height: multi.bounds.height,
+          },
+          templateWidth: template.width,
+          templateHeight: template.height,
+          layers: template.data.layers,
+          excludedIds: multi.selectedSet,
+          smartGuides: useSmartGuides,
+          snapDistance: settings.guideSnapDistance,
+          snapToGrid: useGridSnap,
+          gridSnapSize: settings.snapDistance,
+        });
+        const dx = rawDx + snap.adjustX;
+        const dy = rawDy + snap.adjustY;
+        const updates: Record<string, Partial<Layer>> = {};
+        for (const [id, orig] of multi.initialPositions) {
+          updates[id] = {
+            x: Math.round(orig.x + dx),
+            y: Math.round(orig.y + dy),
+          };
+        }
+        setSnapGuides(snap.guides);
+        updateLayersTransient(updates);
+        return;
+      }
+
       const w = node.width || 100;
       const h = node.height || 50;
-      let nextX = node.position.x;
-      let nextY = node.position.y;
+      const snap = computeSnapAdjustment({
+        box: { x: node.position.x, y: node.position.y, width: w, height: h },
+        templateWidth: template.width,
+        templateHeight: template.height,
+        layers: template.data.layers,
+        excludedIds: new Set([node.id]),
+        smartGuides: useSmartGuides,
+        snapDistance: settings.guideSnapDistance,
+        snapToGrid: useGridSnap,
+        gridSnapSize: settings.snapDistance,
+      });
 
-      const activeGuides: SnapGuide[] = [];
-
-      if (editorPreferences.smartGuides) {
-        // Vertical candidate snap lines (X)
-        const vCandidates: number[] = [
-          0,
-          Math.round(template.width / 2),
-          template.width,
-        ];
-        // Horizontal candidate snap lines (Y)
-        const hCandidates: number[] = [
-          0,
-          Math.round(template.height / 2),
-          template.height,
-        ];
-
-        for (const other of template.data.layers) {
-          if (
-            other.id === node.id ||
-            other.visible === false ||
-            other.type === "background"
-          ) {
-            continue;
-          }
-          vCandidates.push(
-            other.x,
-            Math.round(other.x + other.width / 2),
-            other.x + other.width
-          );
-          hCandidates.push(
-            other.y,
-            Math.round(other.y + other.height / 2),
-            other.y + other.height
-          );
-        }
-
-        // Check node left, center, right against vertical candidates
-        for (const candX of vCandidates) {
-          if (Math.abs(nextX - candX) <= SNAP_THRESHOLD) {
-            nextX = candX;
-            activeGuides.push({ orientation: "vertical", position: candX });
-            break;
-          }
-          if (Math.abs(nextX + w / 2 - candX) <= SNAP_THRESHOLD) {
-            nextX = Math.round(candX - w / 2);
-            activeGuides.push({ orientation: "vertical", position: candX });
-            break;
-          }
-          if (Math.abs(nextX + w - candX) <= SNAP_THRESHOLD) {
-            nextX = candX - w;
-            activeGuides.push({ orientation: "vertical", position: candX });
-            break;
-          }
-        }
-
-        // Check node top, middle, bottom against horizontal candidates
-        for (const candY of hCandidates) {
-          if (Math.abs(nextY - candY) <= SNAP_THRESHOLD) {
-            nextY = candY;
-            activeGuides.push({ orientation: "horizontal", position: candY });
-            break;
-          }
-          if (Math.abs(nextY + h / 2 - candY) <= SNAP_THRESHOLD) {
-            nextY = Math.round(candY - h / 2);
-            activeGuides.push({ orientation: "horizontal", position: candY });
-            break;
-          }
-          if (Math.abs(nextY + h - candY) <= SNAP_THRESHOLD) {
-            nextY = candY - h;
-            activeGuides.push({ orientation: "horizontal", position: candY });
-            break;
-          }
-        }
-      }
-
-      if (editorPreferences.snapToGrid) {
-        const GRID = 8;
-        nextX = Math.round(nextX / GRID) * GRID;
-        nextY = Math.round(nextY / GRID) * GRID;
-      }
-
-      setSnapGuides(activeGuides);
+      setSnapGuides(snap.guides);
       updateLayerTransient(node.id, {
-        x: Math.round(nextX),
-        y: Math.round(nextY),
+        x: Math.round(node.position.x + snap.adjustX),
+        y: Math.round(node.position.y + snap.adjustY),
       });
     },
     [
@@ -724,8 +1079,10 @@ function InnerImageCanvas({ apiRef, onLayerTap }: ImageCanvasProps) {
       template.height,
       template.data.layers,
       updateLayerTransient,
-      editorPreferences.smartGuides,
-      editorPreferences.snapToGrid,
+      updateLayersTransient,
+      settings.imageSnapMode,
+      settings.guideSnapDistance,
+      settings.snapDistance,
     ]
   );
 
@@ -733,6 +1090,11 @@ function InnerImageCanvas({ apiRef, onLayerTap }: ImageCanvasProps) {
     (_e: any, node: Node) => {
       if (node.id === "artboard") return;
       setSnapGuides([]);
+      if (multiDragRef.current) {
+        multiDragRef.current = null;
+        endAction();
+        return;
+      }
       const currentLayer = useImageEditorStore
         .getState()
         .template.data.layers.find((l: Layer) => l.id === node.id);
@@ -747,14 +1109,22 @@ function InnerImageCanvas({ apiRef, onLayerTap }: ImageCanvasProps) {
 
   const handleNodesDelete = useCallback(
     (deleted: Node[]) => {
-      for (const n of deleted) {
-        if (n.id !== "artboard") {
-          removeLayer(n.id);
-        }
+      const state = useImageEditorStore.getState();
+      if (state.selectedLayerIds.length > 1) {
+        removeLayers(state.selectedLayerIds);
+        return;
+      }
+      const idsToDelete = deleted
+        .map((n) => n.id)
+        .filter((id) => id !== "artboard");
+      if (idsToDelete.length > 1) {
+        removeLayers(idsToDelete);
+      } else if (idsToDelete.length === 1) {
+        removeLayer(idsToDelete[0]);
       }
       setSelectedLayerId(null);
     },
-    [removeLayer, setSelectedLayerId]
+    [removeLayer, removeLayers, setSelectedLayerId]
   );
 
   const nudgeSnapshotRef = React.useRef<ImageTemplate | null>(null);
@@ -783,18 +1153,59 @@ function InnerImageCanvas({ apiRef, onLayerTap }: ImageCanvasProps) {
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      const activeEl = document.activeElement;
+      const activeEl = document.activeElement as HTMLElement | null;
       if (
         activeEl &&
         (activeEl.tagName === "INPUT" ||
           activeEl.tagName === "TEXTAREA" ||
-          activeEl.tagName === "SELECT")
+          activeEl.tagName === "SELECT" ||
+          activeEl.isContentEditable)
       ) {
         return;
       }
 
+      if (e.code === "Space") {
+        if (drawSessionActive) {
+          e.preventDefault();
+        }
+        if (!e.repeat) {
+          setSpacePanning(true);
+        }
+        return;
+      }
+
+      if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+        const lower = e.key.toLowerCase();
+        if (lower === "v") {
+          if (drawSessionActive) {
+            e.preventDefault();
+            setDrawPanMode(false);
+            drawCommitRef.current?.();
+          }
+          selectInteractionMode("select");
+          return;
+        }
+        if (lower === "h") {
+          if (drawSessionActive) {
+            e.preventDefault();
+            setDrawPanMode((prev) => !prev);
+            return;
+          }
+          selectInteractionMode("pan");
+          return;
+        }
+      }
+
+      if (drawSessionActive) return;
+
       if (e.key === "Escape") {
         setSelectedLayerId(null);
+        return;
+      }
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a") {
+        e.preventDefault();
+        selectAllLayers();
         return;
       }
 
@@ -823,15 +1234,30 @@ function InnerImageCanvas({ apiRef, onLayerTap }: ImageCanvasProps) {
       }
 
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "d") {
-        if (selectedLayerId) {
+        if (selectedLayerIds.length > 1) {
+          e.preventDefault();
+          duplicateLayers(selectedLayerIds);
+        } else if (selectedLayerId && selectedLayerId !== "canvas") {
           e.preventDefault();
           duplicateLayer(selectedLayerId);
         }
         return;
       }
 
+      if (e.key === "Delete" || e.key === "Backspace") {
+        if (selectedLayerIds.length > 1) {
+          e.preventDefault();
+          removeLayers(selectedLayerIds);
+          return;
+        }
+      }
+
       // Layer ordering shortcuts: [ and ]
-      if ((e.key === "[" || e.key === "]") && selectedLayerId) {
+      if (
+        (e.key === "[" || e.key === "]") &&
+        selectedLayerIds.length <= 1 &&
+        selectedLayerId
+      ) {
         const idx = template.data.layers.findIndex(
           (l: Layer) => l.id === selectedLayerId
         );
@@ -852,10 +1278,17 @@ function InnerImageCanvas({ apiRef, onLayerTap }: ImageCanvasProps) {
         e.key === "ArrowLeft" ||
         e.key === "ArrowRight"
       ) {
-        const selectedLayer = template.data.layers.find(
-          (l: Layer) => l.id === selectedLayerId
+        const targetIds =
+          selectedLayerIds.length > 0
+            ? selectedLayerIds
+            : selectedLayerId && selectedLayerId !== "canvas"
+            ? [selectedLayerId]
+            : [];
+        const targetSet = new Set(targetIds);
+        const movable = template.data.layers.filter(
+          (l: Layer) => targetSet.has(l.id) && !l.locked
         );
-        if (selectedLayer && !selectedLayer.locked) {
+        if (movable.length > 0) {
           e.preventDefault();
           if (!nudgeSnapshotRef.current) {
             nudgeSnapshotRef.current = JSON.parse(JSON.stringify(template));
@@ -868,10 +1301,11 @@ function InnerImageCanvas({ apiRef, onLayerTap }: ImageCanvasProps) {
           if (e.key === "ArrowLeft") dx = -step;
           if (e.key === "ArrowRight") dx = step;
 
-          updateLayerTransient(selectedLayer.id, {
-            x: selectedLayer.x + dx,
-            y: selectedLayer.y + dy,
-          });
+          const updates: Record<string, Partial<Layer>> = {};
+          for (const l of movable) {
+            updates[l.id] = { x: l.x + dx, y: l.y + dy };
+          }
+          updateLayersTransient(updates);
 
           if (nudgeTimerRef.current) clearTimeout(nudgeTimerRef.current);
           nudgeTimerRef.current = setTimeout(() => {
@@ -881,43 +1315,85 @@ function InnerImageCanvas({ apiRef, onLayerTap }: ImageCanvasProps) {
       }
     };
 
+    const handleKeyUp = (e: KeyboardEvent) => {
+      if (e.code === "Space") {
+        setSpacePanning(false);
+      }
+    };
+
+    const handleBlur = () => setSpacePanning(false);
+
     window.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("keyup", handleKeyUp);
+    window.addEventListener("blur", handleBlur);
     return () => {
       window.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("keyup", handleKeyUp);
+      window.removeEventListener("blur", handleBlur);
       if (nudgeTimerRef.current) clearTimeout(nudgeTimerRef.current);
     };
   }, [
+    drawSessionActive,
     selectedLayerId,
+    selectedLayerIds,
     template,
     duplicateLayer,
+    duplicateLayers,
+    removeLayers,
     reorderLayer,
-    updateLayerTransient,
+    updateLayersTransient,
     setSelectedLayerId,
+    selectAllLayers,
     commitNudge,
+    selectInteractionMode,
   ]);
+
+  const effectivePanOnDrag: boolean | number[] = drawSessionActive
+    ? spacePanning || drawPanMode
+      ? true
+      : [1]
+    : isMobile || interactionMode === "pan" || spacePanning
+    ? true
+    : [1];
+
+  const isSelectButtonActive = !drawSessionActive && interactionMode === "select";
+  const isHandButtonActive = drawSessionActive
+    ? drawPanMode
+    : interactionMode === "pan";
 
   return (
     <ImageContextMenu
       onFitView={() => fitView({ padding: 0.2, duration: 200 })}
     >
       <div
+        ref={containerRef}
+        onPointerDownCapture={handlePointerDownCapture}
         data-onboarding="canvas-viewport"
-        className="w-full h-full relative flex-1"
+        className={cn(
+          "w-full h-full relative flex-1",
+          spacePanning ||
+            (drawSessionActive ? drawPanMode : interactionMode === "pan")
+            ? "cursor-grab active:cursor-grabbing"
+            : ""
+        )}
       >
         <ReactFlow
           nodes={nodes}
           nodeTypes={nodeTypes}
-          onNodesChange={onNodesChange}
+          onNodesChange={handleNodesChange}
           onNodeClick={handleNodeClick}
           onPaneClick={handlePaneClick}
           onNodeDragStart={handleNodeDragStart}
           onNodeDrag={handleNodeDrag}
           onNodeDragStop={handleNodeDragStop}
           onNodesDelete={handleNodesDelete}
-          nodesDraggable={!drawSessionActive}
-          panOnDrag={!drawSessionActive}
+          nodesDraggable={
+            !drawSessionActive && interactionMode !== "pan" && !spacePanning
+          }
+          panOnDrag={effectivePanOnDrag}
+          selectionOnDrag={false}
           deleteKeyCode={drawSessionActive ? null : ["Backspace", "Delete"]}
-          multiSelectionKeyCode={null}
+          multiSelectionKeyCode={["Shift", "Meta", "Control"]}
           colorMode={theme === "dark" ? "dark" : "light"}
           defaultViewport={{ x: 60, y: 60, zoom: 0.8 }}
           minZoom={0.1}
@@ -929,12 +1405,68 @@ function InnerImageCanvas({ apiRef, onLayerTap }: ImageCanvasProps) {
           className="!bg-background flex-auto w-full h-full"
           proOptions={{ hideAttribution: true }}
         >
+          {groupSelectionBounds && (
+            <ViewportPortal>
+              <div
+                className="pointer-events-none border-2 border-dashed border-primary bg-primary/5 rounded-[2px]"
+                style={{
+                  position: "absolute",
+                  transform: `translate(${groupSelectionBounds.x}px, ${groupSelectionBounds.y}px)`,
+                  width: `${groupSelectionBounds.width}px`,
+                  height: `${groupSelectionBounds.height}px`,
+                  zIndex: 9999,
+                }}
+              />
+            </ViewportPortal>
+          )}
+          <ImageDrawOverlay
+            isPanning={spacePanning || drawPanMode}
+            onTogglePan={() => setDrawPanMode((prev) => !prev)}
+            onResumeDraw={() => setDrawPanMode(false)}
+            commitRef={drawCommitRef}
+          />
           <Controls
             data-onboarding="canvas-controls"
             showInteractive={false}
             position="bottom-right"
-            className="scale-110 !hidden md:!flex"
+            className="scale-110 !hidden md:!flex !z-50"
           >
+            <ControlButton
+              aria-pressed={isSelectButtonActive}
+              onClick={() => {
+                if (drawSessionActive) {
+                  setDrawPanMode(false);
+                  drawCommitRef.current?.();
+                }
+                selectInteractionMode("select");
+              }}
+              title="Select & Marquee (V)"
+              className={
+                isSelectButtonActive
+                  ? "!bg-foreground/15 !text-foreground"
+                  : "!text-muted-foreground hover:!text-foreground"
+              }
+            >
+              <MousePointer2Icon className="size-4 !fill-none" />
+            </ControlButton>
+            <ControlButton
+              aria-pressed={isHandButtonActive}
+              onClick={() => {
+                if (drawSessionActive) {
+                  setDrawPanMode((prev) => !prev);
+                  return;
+                }
+                selectInteractionMode("pan");
+              }}
+              title="Hand / Pan (H or hold Space)"
+              className={
+                isHandButtonActive
+                  ? "!bg-foreground/15 !text-foreground"
+                  : "!text-muted-foreground hover:!text-foreground"
+              }
+            >
+              <HandIcon className="size-4 !fill-none" />
+            </ControlButton>
             <ControlButton onClick={undo} disabled={!canUndo} title="Undo">
               <Undo2Icon className="size-5 !fill-none" />
             </ControlButton>
@@ -954,22 +1486,46 @@ function InnerImageCanvas({ apiRef, onLayerTap }: ImageCanvasProps) {
               <Maximize2Icon className="size-5 !fill-none" />
             </ControlButton>
           </Controls>
-          {editorPreferences.gridStyle !== "none" && (
+          {settings.gridVariant !== "none" && (
             <Background
               variant={
-                editorPreferences.gridStyle === "lines"
+                settings.gridVariant === "lines"
                   ? BackgroundVariant.Lines
-                  : editorPreferences.gridStyle === "cross"
+                  : settings.gridVariant === "cross"
                   ? BackgroundVariant.Cross
                   : BackgroundVariant.Dots
               }
-              gap={20}
-              size={1}
+              gap={
+                settings.imageSnapMode === "grid" && settings.matchGridToSnap
+                  ? settings.snapDistance
+                  : settings.gridVariant === "cross"
+                  ? 24
+                  : 20
+              }
+              size={settings.gridVariant === "cross" ? 6 : 1}
+              lineWidth={1}
+              patternClassName={
+                settings.gridVariant === "lines"
+                  ? "!stroke-muted-foreground/15"
+                  : settings.gridVariant === "cross"
+                  ? "!stroke-muted-foreground/22"
+                  : undefined
+              }
               className="!bg-muted/20"
             />
           )}
         </ReactFlow>
-        <ImageDrawOverlay />
+        {marqueeRect && (
+          <div
+            className="pointer-events-none absolute z-30 border border-primary bg-primary/15 rounded-[2px]"
+            style={{
+              left: marqueeRect.left,
+              top: marqueeRect.top,
+              width: marqueeRect.width,
+              height: marqueeRect.height,
+            }}
+          />
+        )}
       </div>
     </ImageContextMenu>
   );

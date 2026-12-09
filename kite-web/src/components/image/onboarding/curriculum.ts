@@ -95,13 +95,12 @@ export const ONBOARDING_SECTIONS: OnboardingSection[] = [
     id: "editor-preferences",
     categoryId: "basics",
     inBasic: false,
-    title: "Snapping and grid",
+    title: "Editor settings",
     docPath: "/image-generation/basics/editor-preferences",
-    body: "Toggle alignment guides, 8 px grid snapping, hover outlines, and the viewport grid style.",
+    body: "Open the Settings modal in the top bar to switch theme, adjust grid snapping and smart guide distances, or toggle hover outlines.",
     target: {
-      selector: "settings-panel",
-      menuTab: "settings",
-      preferredSide: "right",
+      selector: "nav-settings",
+      preferredSide: "bottom",
     },
   },
   {

@@ -81,28 +81,33 @@ export default function ImageEditor() {
   // API errors, so the response has to be checked.
   const handleSave = useCallback(async (): Promise<boolean> => {
     try {
+      const storeState = useImageEditorStore.getState();
+      if (storeState.drawSession.active) {
+        storeState.commitDrawSession();
+      }
+      const currentTemplate = useImageEditorStore.getState().template;
       const res = await updateMutation.mutateAsync({
-        name: template.name,
-        description: template.description,
-        width: template.width,
-        height: template.height,
-        format: normalizeImageFormat(template.format),
-        data: template.data,
-        sample_data: template.sample_data,
+        name: currentTemplate.name,
+        description: currentTemplate.description,
+        width: currentTemplate.width,
+        height: currentTemplate.height,
+        format: normalizeImageFormat(currentTemplate.format),
+        data: currentTemplate.data,
+        sample_data: currentTemplate.sample_data,
       });
       if (!res.success) {
         toast.error(`Failed to save template: ${res.error.message}`);
         return false;
       }
       setHasUnsavedChanges(false);
-      saveImageEditorSkeletonHint(template);
+      saveImageEditorSkeletonHint(currentTemplate);
       toast.success("Image template saved!");
       return true;
     } catch (e: any) {
       toast.error(`Failed to save template: ${e.message || e}`);
       return false;
     }
-  }, [template, updateMutation, setHasUnsavedChanges]);
+  }, [updateMutation, setHasUnsavedChanges]);
 
   const leave = useUnsavedChangesWarning(hasUnsavedChanges);
 
@@ -165,7 +170,6 @@ export default function ImageEditor() {
           onSave={handleSave}
           onExit={handleExitRequest}
           onOpenOnboarding={openOnboarding}
-          onOpenBetaNotice={openBetaNotice}
         />
 
         <div className="flex flex-auto min-h-0 overflow-hidden relative">
@@ -195,12 +199,8 @@ export default function ImageEditor() {
             onEditSelection={() => setMobilePropsOpen(true)}
             onDeselect={handleDeselect}
             onOpenLayers={() => setMobileLayersOpen(true)}
-            onOpenCanvasSettings={() => {
-              setSelectedLayerId("canvas");
-              setMobilePropsOpen(true);
-            }}
+            onOpenCanvasSettings={() => setMobileSettingsOpen(true)}
             onOpenTemplates={() => setMobileTemplatesOpen(true)}
-            onOpenSettings={() => setMobileSettingsOpen(true)}
             onFitView={handleFitView}
             onUndo={undo}
             onRedo={redo}

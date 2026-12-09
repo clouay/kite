@@ -10,7 +10,6 @@ import env from "@/lib/env/client";
 import {
   LayersIcon,
   BoxIcon,
-  CogIcon,
   PlusIcon,
   EyeIcon,
   EyeOffIcon,
@@ -145,15 +144,16 @@ export default function ImageMenu({
 
   const drawActive = useImageEditorStore((s) => s.drawSession.active);
   const startDrawMode = useImageEditorStore((s) => s.startDrawMode);
-  const stopDrawMode = useImageEditorStore((s) => s.stopDrawMode);
+  const commitDrawSession = useImageEditorStore((s) => s.commitDrawSession);
+  const selectedLayerIds = useImageEditorStore((s) => s.selectedLayerIds);
 
   const wrappedSetTab = useCallback(
     (newTab: ImageMenuTab) => {
-      stopDrawMode();
+      commitDrawSession();
       setTab(newTab);
       onSelectLayer(null);
     },
-    [onSelectLayer, setTab, stopDrawMode]
+    [onSelectLayer, setTab, commitDrawSession]
   );
 
   return (
@@ -194,11 +194,11 @@ export default function ImageMenu({
                 )}
                 onClick={() => {
                   if (drawActive) {
-                    stopDrawMode();
+                    commitDrawSession();
                   } else {
                     startDrawMode({
                       targetLayerId: null,
-                      tool: "freehand",
+                      tool: "draw",
                     });
                   }
                 }}
@@ -209,55 +209,69 @@ export default function ImageMenu({
                 </div>
               </div>
             </TooltipTrigger>
-            <TooltipContent side="right">Draw on Canvas</TooltipContent>
+            <TooltipContent side="right">Draw</TooltipContent>
           </Tooltip>
         </div>
         <div className="flex-none flex flex-col items-center gap-1">
           <MenuTab
             id="settings"
-            icon={CogIcon}
-            title="Editor Settings"
+            icon={SlidersHorizontalIcon}
+            title="Canvas Settings"
             tab={tab}
             setTab={wrappedSetTab}
           />
         </div>
       </div>
 
-      {/* Drawer Panel - Exact same w-96 width as FlowMenu */}
-      <ColorPanelProvider selectedLayerId={selectedLayerId} tab={tab}>
-        <div className="flex-none relative w-96 h-full min-h-0 overflow-hidden bg-muted/30">
-          {tab === "layers" && (
-            <LayersTab
-              onSelectLayer={onSelectLayer}
-              onSwitchToAdd={() => setTab("add")}
-              onSwitchToSettings={() => setTab("settings")}
-            />
-          )}
-          {tab === "add" && <AddLayerTab onSelectLayer={onSelectLayer} />}
-          {tab === "templates" && <TemplatesTab />}
-          {tab === "settings" && (
-            <SettingsTab onOpenOnboarding={onOpenOnboarding} />
-          )}
-
-          {/* Properties Overlays - Exact same w-96 as FlowNodeEditor */}
-          {selectedLayerId &&
-            (selectedLayerId === "canvas" ? (
-              <CanvasProperties
-                onClose={() => onSelectLayer(null)}
+      {/* Drawer Panel - collapses while Draw mode popout is open on canvas */}
+      {!drawActive && (
+        <ColorPanelProvider selectedLayerId={selectedLayerId} tab={tab}>
+          <div className="flex-none relative w-96 h-full min-h-0 overflow-hidden bg-muted/30">
+            {tab === "layers" && (
+              <LayersTab
+                onSelectLayer={onSelectLayer}
+                onSwitchToAdd={() => setTab("add")}
+                onSwitchToSettings={() => setTab("settings")}
+              />
+            )}
+            {tab === "add" && <AddLayerTab onSelectLayer={onSelectLayer} />}
+            {tab === "templates" && <TemplatesTab />}
+            {tab === "settings" && (
+              <SettingsTab
                 forceAdvancedOpen={forceAdvancedOpen}
+                onOpenOnboarding={onOpenOnboarding}
+              />
+            )}
+
+            {/* Properties Overlays - Exact same w-96 as FlowNodeEditor */}
+            {selectedLayerIds.length > 1 ? (
+              <MultiSelectionProperties
+                ids={selectedLayerIds}
+                onClose={() => onSelectLayer(null)}
               />
             ) : (
-              <LayerProperties
-                layerId={selectedLayerId}
-                onClose={() => onSelectLayer(null)}
-                forceAdvancedOpen={forceAdvancedOpen}
-              />
-            ))}
+              selectedLayerId &&
+              !(selectedLayerId === "canvas" && tab === "settings") &&
+              (selectedLayerId === "canvas" ? (
+                <CanvasProperties
+                  onClose={() => onSelectLayer(null)}
+                  forceAdvancedOpen={forceAdvancedOpen}
+                  onOpenOnboarding={onOpenOnboarding}
+                />
+              ) : (
+                <LayerProperties
+                  layerId={selectedLayerId}
+                  onClose={() => onSelectLayer(null)}
+                  forceAdvancedOpen={forceAdvancedOpen}
+                />
+              ))
+            )}
 
-          {/* Color Panel Dock: bottom drawer inside the rail */}
-          <ColorPanelDock />
-        </div>
-      </ColorPanelProvider>
+            {/* Color Panel Dock: bottom drawer inside the rail */}
+            <ColorPanelDock />
+          </div>
+        </ColorPanelProvider>
+      )}
     </div>
   );
 }
@@ -312,10 +326,16 @@ export function LayersTab({
 }) {
   const template = useImageEditorStore((s) => s.template);
   const selectedLayerId = useImageEditorStore((s) => s.selectedLayerId);
+  const selectedLayerIds = useImageEditorStore((s) => s.selectedLayerIds);
+  const toggleLayerSelection = useImageEditorStore(
+    (s) => s.toggleLayerSelection
+  );
+  const selectLayerRange = useImageEditorStore((s) => s.selectLayerRange);
   const updateLayer = useImageEditorStore((s) => s.updateLayer);
   const removeLayer = useImageEditorStore((s) => s.removeLayer);
   const duplicateLayer = useImageEditorStore((s) => s.duplicateLayer);
   const reorderLayer = useImageEditorStore((s) => s.reorderLayer);
+  const lastAnchorIdRef = useRef<string | null>(null);
 
   const canvasRadius =
     template.data?.border_radius ??
@@ -496,7 +516,9 @@ export function LayersTab({
               layer.type,
               layer.shape_type
             );
-            const isSelected = selectedLayerId === layer.id;
+            const isSelected =
+              selectedLayerIds.includes(layer.id) ||
+              selectedLayerId === layer.id;
             const subtitle = getLayerSubtitle(layer);
             const fromVisIdx = layers.findIndex((l) => l.id === draggedId);
             const isDraggable = !editingId && !layer.locked && !search.trim();
@@ -584,7 +606,17 @@ export function LayersTab({
                   setDraggedId(null);
                   setDropTarget(null);
                 }}
-                onClick={() => onSelectLayer(layer.id)}
+                onClick={(e) => {
+                  if (e.shiftKey && lastAnchorIdRef.current) {
+                    selectLayerRange(lastAnchorIdRef.current, layer.id);
+                  } else if (e.ctrlKey || e.metaKey) {
+                    toggleLayerSelection(layer.id);
+                    lastAnchorIdRef.current = layer.id;
+                  } else {
+                    onSelectLayer(layer.id);
+                    lastAnchorIdRef.current = layer.id;
+                  }
+                }}
                 className={cn(
                   "group relative flex items-center justify-between p-2 rounded-md select-none transition-colors",
                   isDraggable
@@ -839,7 +871,7 @@ export function AddLayerTab({
     if (type === "draw") {
       startDrawMode({
         targetLayerId: null,
-        tool: "freehand",
+        tool: "draw",
       });
       onStartDraw?.();
       return;
@@ -1034,134 +1066,20 @@ export function TemplatesTab({
 
 export function SettingsTab({
   hideHeader = false,
+  forceAdvancedOpen,
   onOpenOnboarding,
 }: {
   hideHeader?: boolean;
+  forceAdvancedOpen?: boolean;
   onOpenOnboarding?: () => void;
 }) {
-  const editorPreferences = useImageEditorStore((s) => s.editorPreferences);
-  const setEditorPreferences = useImageEditorStore(
-    (s) => s.setEditorPreferences
-  );
-
   return (
-    <div
-      data-onboarding="settings-panel"
-      className="w-full h-full flex flex-col min-h-0 overflow-hidden"
-    >
-      {!hideHeader && (
-        <div className="p-5 flex-none">
-          <div className="text-xl font-bold text-foreground mb-2">
-            Editor Settings
-          </div>
-          <div className="text-muted-foreground">
-            Configure workspace guides, snapping, and grid styling.
-          </div>
-        </div>
-      )}
-
-      <ScrollArea className="flex-1 min-h-0 w-full px-5 pb-5">
-        <div className="space-y-6 pb-6">
-          <div>
-            <div className="font-medium text-foreground mb-1">
-              Smart Alignment Guides
-            </div>
-            <div className="text-muted-foreground text-sm mb-3">
-              Show guidelines when aligning layers with edges and center points.
-            </div>
-            <Switch
-              checked={editorPreferences.smartGuides}
-              onCheckedChange={(checked) =>
-                setEditorPreferences({ smartGuides: checked })
-              }
-            />
-          </div>
-
-          <div>
-            <div className="font-medium text-foreground mb-1">Snap to Grid</div>
-            <div className="text-muted-foreground text-sm mb-3">
-              Snap layer coordinates to 8px intervals when dragging.
-            </div>
-            <Switch
-              checked={editorPreferences.snapToGrid}
-              onCheckedChange={(checked) =>
-                setEditorPreferences({ snapToGrid: checked })
-              }
-            />
-          </div>
-
-          <div>
-            <div className="font-medium text-foreground mb-1">
-              Hover Outlines
-            </div>
-            <div className="text-muted-foreground text-sm mb-3">
-              Highlight layers with an outline when hovering over them on
-              canvas.
-            </div>
-            <Switch
-              checked={editorPreferences.showHoverOutlines}
-              onCheckedChange={(checked) =>
-                setEditorPreferences({ showHoverOutlines: checked })
-              }
-            />
-          </div>
-
-          <div>
-            <div className="font-medium text-foreground mb-1">
-              Canvas Background
-            </div>
-            <div className="text-muted-foreground text-sm mb-2">
-              Workspace pattern behind the canvas in the viewport.
-            </div>
-            <Select
-              value={editorPreferences.gridStyle}
-              onValueChange={(val: any) =>
-                setEditorPreferences({ gridStyle: val })
-              }
-            >
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="dots">Dots</SelectItem>
-                <SelectItem value="lines">Lines</SelectItem>
-                <SelectItem value="cross">Cross</SelectItem>
-                <SelectItem value="none">Blank</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-
-          {onOpenOnboarding && (
-            <div className="pt-6 border-t border-border/50">
-              <div className="font-medium text-foreground mb-1">
-                Editor guide
-              </div>
-              <div className="text-muted-foreground text-sm mb-3">
-                Walk through editor controls or open the documentation.
-              </div>
-              <div className="flex items-center gap-3">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={onOpenOnboarding}
-                >
-                  Start walkthrough
-                </Button>
-                <a
-                  href={`${env.NEXT_PUBLIC_DOCS_LINK}/image-generation/basics/overview`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-sm text-primary hover:underline"
-                >
-                  Read docs
-                </a>
-              </div>
-            </div>
-          )}
-        </div>
-      </ScrollArea>
-    </div>
+    <CanvasProperties
+      className="relative w-full h-full flex flex-col min-h-0 overflow-hidden"
+      hideHeader={hideHeader}
+      forceAdvancedOpen={forceAdvancedOpen}
+      onOpenOnboarding={onOpenOnboarding}
+    />
   );
 }
 
@@ -1218,11 +1136,13 @@ export function CanvasProperties({
   className,
   hideHeader = false,
   forceAdvancedOpen,
+  onOpenOnboarding,
 }: {
-  onClose: () => void;
+  onClose?: () => void;
   className?: string;
   hideHeader?: boolean;
   forceAdvancedOpen?: boolean;
+  onOpenOnboarding?: () => void;
 }) {
   const template = useImageEditorStore((s) => s.template);
   const setName = useImageEditorStore((s) => s.setName);
@@ -1358,7 +1278,7 @@ export function CanvasProperties({
                   <HelpCircleIcon className="h-4 w-4 text-muted-foreground hover:text-foreground transition-colors" />
                 </a>
               </div>
-              {!hideHeader && (
+              {!hideHeader && onClose && (
                 <XIcon
                   className="h-5 w-5 text-muted-foreground hover:text-foreground cursor-pointer shrink-0"
                   onClick={onClose}
@@ -1664,6 +1584,35 @@ export function CanvasProperties({
               </div>
             </CollapsibleContent>
           </Collapsible>
+
+          {onOpenOnboarding && (
+            <div className="pt-4 border-t border-border/50">
+              <div className="font-medium text-foreground mb-1">
+                Editor guide
+              </div>
+              <div className="text-muted-foreground text-sm mb-3">
+                Walk through editor controls or open the documentation.
+              </div>
+              <div className="flex items-center gap-3">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={onOpenOnboarding}
+                >
+                  Start walkthrough
+                </Button>
+                <a
+                  href={`${env.NEXT_PUBLIC_DOCS_LINK}/image-generation/basics/overview`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-sm text-primary hover:underline"
+                >
+                  Read docs
+                </a>
+              </div>
+            </div>
+          )}
         </div>
       </ScrollArea>
     </div>
@@ -1971,6 +1920,259 @@ export function LayerProperties({
                 variant="destructive"
                 onClick={() => {
                   removeLayer(layer.id);
+                  onClose();
+                }}
+                className="flex gap-2"
+              >
+                <Trash2Icon className="h-4 w-4" />
+                <span>Delete</span>
+              </Button>
+            </div>
+          </div>
+        </div>
+      </ScrollArea>
+    </div>
+  );
+}
+
+export function MultiSelectionProperties({
+  ids,
+  onClose,
+}: {
+  ids: string[];
+  onClose: () => void;
+}) {
+  const template = useImageEditorStore((s) => s.template);
+  const updateLayers = useImageEditorStore((s) => s.updateLayers);
+  const duplicateLayers = useImageEditorStore((s) => s.duplicateLayers);
+  const removeLayers = useImageEditorStore((s) => s.removeLayers);
+  const alignLayers = useImageEditorStore((s) => s.alignLayers);
+
+  const selectedSet = useMemo(() => new Set(ids), [ids]);
+  const layers = useMemo(
+    () => template.data.layers.filter((l: Layer) => selectedSet.has(l.id)),
+    [template.data.layers, selectedSet]
+  );
+
+  if (layers.length <= 1) return null;
+
+  const allHidden = layers.every((l: Layer) => l.visible === false);
+  const allLocked = layers.every((l: Layer) => !!l.locked);
+  const avgOpacity =
+    layers.reduce((sum: number, l: Layer) => sum + (l.opacity ?? 1), 0) /
+    layers.length;
+  const opacityPct = Math.round(avgOpacity * 100);
+
+  return (
+    <div className="absolute top-0 left-0 w-96 h-full bg-background flex flex-col min-h-0 overflow-hidden z-20">
+      <ScrollArea className="flex-1 min-h-0 w-full">
+        <div className="p-5 space-y-5 pb-8">
+          <div className="flex items-start justify-between">
+            <div>
+              <div className="flex items-center gap-2">
+                <div className="text-xl font-bold text-foreground">
+                  Selected Layers
+                </div>
+                <Badge variant="secondary" className="text-xs font-mono">
+                  {layers.length}
+                </Badge>
+              </div>
+              <div className="text-sm text-muted-foreground mt-1">
+                Hold Shift or Ctrl/Cmd to add or remove layers, or drag a
+                selection box on the canvas.
+              </div>
+            </div>
+            <XIcon
+              className="h-6 w-6 text-muted-foreground hover:text-foreground cursor-pointer flex-none"
+              onClick={onClose}
+            />
+          </div>
+
+          <div className="space-y-2 pt-3 border-t border-border/50">
+            <Label className="text-xs text-muted-foreground">
+              Bulk Visibility &amp; Lock
+            </Label>
+            <div className="grid grid-cols-2 gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="gap-2"
+                onClick={() => updateLayers(ids, { visible: allHidden })}
+              >
+                {allHidden ? (
+                  <>
+                    <EyeIcon className="h-4 w-4" />
+                    <span>Show All</span>
+                  </>
+                ) : (
+                  <>
+                    <EyeOffIcon className="h-4 w-4" />
+                    <span>Hide All</span>
+                  </>
+                )}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="gap-2"
+                onClick={() => updateLayers(ids, { locked: !allLocked })}
+              >
+                {allLocked ? (
+                  <>
+                    <UnlockIcon className="h-4 w-4" />
+                    <span>Unlock All</span>
+                  </>
+                ) : (
+                  <>
+                    <LockIcon className="h-4 w-4" />
+                    <span>Lock All</span>
+                  </>
+                )}
+              </Button>
+            </div>
+          </div>
+
+          <div className="space-y-2 pt-3 border-t border-border/50">
+            <div className="flex items-center justify-between">
+              <Label className="text-xs text-muted-foreground">
+                Group Opacity
+              </Label>
+              <span className="text-xs text-muted-foreground font-mono">
+                {opacityPct}%
+              </span>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              step={1}
+              value={opacityPct}
+              onChange={(e) =>
+                updateLayers(ids, {
+                  opacity: Math.max(0, Math.min(1, parseInt(e.target.value, 10) / 100)),
+                })
+              }
+              className="w-full accent-primary h-2 bg-muted rounded cursor-pointer"
+            />
+          </div>
+
+          <div className="space-y-2 pt-3 border-t border-border/50">
+            <Label className="text-xs text-muted-foreground">
+              Align Selection
+            </Label>
+            <div className="grid grid-cols-3 gap-1.5">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="text-xs h-8"
+                onClick={() => alignLayers(ids, "left")}
+              >
+                Left
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="text-xs h-8"
+                onClick={() => alignLayers(ids, "center-x")}
+              >
+                Center H
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="text-xs h-8"
+                onClick={() => alignLayers(ids, "right")}
+              >
+                Right
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="text-xs h-8"
+                onClick={() => alignLayers(ids, "top")}
+              >
+                Top
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="text-xs h-8"
+                onClick={() => alignLayers(ids, "center-y")}
+              >
+                Middle V
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="text-xs h-8"
+                onClick={() => alignLayers(ids, "bottom")}
+              >
+                Bottom
+              </Button>
+            </div>
+            {layers.length >= 3 && (
+              <div className="grid grid-cols-2 gap-1.5 pt-1">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="text-xs h-8"
+                  onClick={() => alignLayers(ids, "distribute-x")}
+                >
+                  Distribute H
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="text-xs h-8"
+                  onClick={() => alignLayers(ids, "distribute-y")}
+                >
+                  Distribute V
+                </Button>
+              </div>
+            )}
+          </div>
+
+          <div className="space-y-1.5 pt-3 border-t border-border/50">
+            <Label className="text-xs text-muted-foreground">Included</Label>
+            <div className="space-y-1 max-h-40 overflow-y-auto pr-1">
+              {layers.map((l: Layer) => (
+                <div
+                  key={l.id}
+                  className="flex items-center justify-between text-xs px-2 py-1 rounded bg-muted/40"
+                >
+                  <span className="truncate">{l.name}</span>
+                  <span className="text-[11px] text-muted-foreground ml-2 shrink-0">
+                    {l.type}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="pt-3 border-t border-border/50">
+            <div className="flex gap-2">
+              <Button
+                variant="secondary"
+                onClick={() => duplicateLayers(ids)}
+                className="flex-1 flex gap-2"
+              >
+                <CopyPlusIcon className="h-4 w-4" />
+                <span>Duplicate {layers.length}</span>
+              </Button>
+              <Button
+                variant="destructive"
+                onClick={() => {
+                  removeLayers(ids);
                   onClose();
                 }}
                 className="flex gap-2"

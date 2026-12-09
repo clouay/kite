@@ -4,6 +4,7 @@ import { useViewport } from "@xyflow/react";
 import env from "@/lib/env/client";
 import { Layer, Point } from "@/lib/types/image.gen";
 import { useImageEditorStore } from "@/lib/image/state";
+import { snapToStep, useEditorSettingsStore } from "@/lib/state/editorSettings";
 import {
   buildMarkerProps,
   computeLineGeometry,
@@ -89,6 +90,7 @@ function normalizeLinePointsUpdate(
 
 export function LineCanvas({ layer, resolveColor }: LayerRenderProps) {
   const selectedLayerId = useImageEditorStore((s) => s.selectedLayerId);
+  const selectedLayerIds = useImageEditorStore((s) => s.selectedLayerIds);
   const beginAction = useImageEditorStore((s) => s.beginAction);
   const endAction = useImageEditorStore((s) => s.endAction);
   const updateLayer = useImageEditorStore((s) => s.updateLayer);
@@ -102,7 +104,8 @@ export function LineCanvas({ layer, resolveColor }: LayerRenderProps) {
     y?: number;
   } | null>(null);
 
-  const isSelected = selectedLayerId === layer.id;
+  const isSelected =
+    selectedLayerIds.length <= 1 && selectedLayerId === layer.id;
   const strokeColor = resolveColor(layer.color, "#ffffff");
   const shadowColor = layer.shadow_color
     ? resolveColor(layer.shadow_color, "rgba(0,0,0,0.5)")
@@ -136,7 +139,9 @@ export function LineCanvas({ layer, resolveColor }: LayerRenderProps) {
     const rad = -((layer.rotation || 0) * Math.PI) / 180;
     const cosR = Math.cos(rad);
     const sinR = Math.sin(rad);
-    const snapDist = 6 / zoom;
+    const settings = useEditorSettingsStore.getState().values;
+    const snapDist =
+      Math.max(1, Math.min(32, settings.guideSnapDistance || 6)) / zoom;
 
     const onPointerMove = (moveEvt: PointerEvent) => {
       const rawDx = (moveEvt.clientX - startMouseX) / zoom;
@@ -165,23 +170,29 @@ export function LineCanvas({ layer, resolveColor }: LayerRenderProps) {
 
       // Axis inference snapping against neighboring vertices (hold Alt to disable)
       if (!moveEvt.altKey) {
-        for (let j = 0; j < initialCanvasPts.length; j++) {
-          if (j === vertexIndex) continue;
-          const neighbor = initialCanvasPts[j];
-          if (
-            snappedCanvasX === undefined &&
-            Math.abs(movedPt.x - neighbor.x) <= snapDist
-          ) {
-            movedPt.x = neighbor.x;
-            snappedCanvasX = neighbor.x;
+        if (settings.imageSnapMode === "smart") {
+          for (let j = 0; j < initialCanvasPts.length; j++) {
+            if (j === vertexIndex) continue;
+            const neighbor = initialCanvasPts[j];
+            if (
+              snappedCanvasX === undefined &&
+              Math.abs(movedPt.x - neighbor.x) <= snapDist
+            ) {
+              movedPt.x = neighbor.x;
+              snappedCanvasX = neighbor.x;
+            }
+            if (
+              snappedCanvasY === undefined &&
+              Math.abs(movedPt.y - neighbor.y) <= snapDist
+            ) {
+              movedPt.y = neighbor.y;
+              snappedCanvasY = neighbor.y;
+            }
           }
-          if (
-            snappedCanvasY === undefined &&
-            Math.abs(movedPt.y - neighbor.y) <= snapDist
-          ) {
-            movedPt.y = neighbor.y;
-            snappedCanvasY = neighbor.y;
-          }
+        } else if (settings.imageSnapMode === "grid") {
+          const gridStep = Math.max(1, settings.snapDistance || 18);
+          movedPt.x = snapToStep(movedPt.x, gridStep);
+          movedPt.y = snapToStep(movedPt.y, gridStep);
         }
       }
 

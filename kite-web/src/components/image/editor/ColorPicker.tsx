@@ -37,6 +37,10 @@ interface ColorPickerProps {
   className?: string;
   /** Title shown in the color panel. Defaults to the field's <label>. */
   label?: string;
+  /** Controls whether to use the docked rail panel ("auto") or force a floating popover ("popover"). */
+  mode?: "auto" | "popover";
+  /** Side placement when rendered as a desktop popover. */
+  popoverSide?: "bottom" | "right" | "top" | "left";
 }
 
 /** Finds the visible label for a field, e.g. <div><Label>Fill Color</Label><ColorInput/></div>. */
@@ -61,6 +65,8 @@ export function ColorInput({
   placeholder = "#000000",
   className,
   label,
+  mode = "auto",
+  popoverSide = "bottom",
 }: ColorPickerProps) {
   const id = useId();
   const panel = useColorPanel();
@@ -83,7 +89,7 @@ export function ColorInput({
   onChangeRef.current = onChange;
   const stableOnChange = useRef((v: string) => onChangeRef.current(v)).current;
 
-  const docked = !!panel && !isMobile;
+  const docked = mode !== "popover" && !!panel && !isMobile;
   const isActive = docked && panel.open && panel.target?.id === id;
 
   const openPicker = () => {
@@ -266,12 +272,12 @@ export function ColorInput({
         {field}
       </div>
       <PopoverContent
-        side="bottom"
+        side={popoverSide}
         align="start"
         sideOffset={6}
         collisionPadding={12}
         onOpenAutoFocus={(e) => e.preventDefault()}
-        className="flex w-[min(18rem,calc(100vw-1.5rem))] flex-col overflow-hidden p-0 pt-3 max-h-[min(34rem,var(--radix-popover-content-available-height))]"
+        className="z-[70] flex w-[min(18rem,calc(100vw-1.5rem))] flex-col overflow-hidden p-0 pt-3 max-h-[min(34rem,var(--radix-popover-content-available-height))]"
       >
         <ColorPanelBody
           value={value}

@@ -46,6 +46,7 @@ const (
 	maxFontSize        = 400
 	maxDrawStrokes     = 200
 	maxPointsPerStroke = 1000
+	maxOutlinePoints   = 1600
 	maxLineStrokeWidth = 40.0
 )
 
@@ -225,6 +226,138 @@ func drawCSSTextBlock(dc *gg.Context, face font.Face, lines []string, x, y, w, h
 		baselineY := lineCenterY + (ascent-descent)/2.0
 		drawStringWithSpacing(dc, face, line, lx, baselineY, letterSpacing)
 	}
+}
+
+func drawSmoothTextOutline(dc *gg.Context, face font.Face, lines []string, x, y, w, h, fontSize, lineSpacing, letterSpacing float64, hAlign, vAlign string, sw float64, strokeCol color.Color) {
+	if len(lines) == 0 || sw <= 0 {
+		return
+	}
+	strokeNRGBA := color.NRGBAModel.Convert(strokeCol).(color.NRGBA)
+	if strokeNRGBA.A == 0 {
+		return
+	}
+
+	maxLineW := w
+	for _, line := range lines {
+		if lw := measureTextWidthWithSpacing(face, line, letterSpacing); lw > maxLineW {
+			maxLineW = lw
+		}
+	}
+
+	minTextX := math.Min(x, math.Min(x+(w-maxLineW)/2.0, x+w-maxLineW))
+	maxTextX := math.Max(x+w, math.Max(x+(w+maxLineW)/2.0, x+maxLineW))
+
+	lineH := fontSize * lineSpacing
+	blockH := float64(len(lines)) * lineH
+	topY := y + (h-blockH)/2.0
+	switch strings.ToLower(strings.TrimSpace(vAlign)) {
+	case "top":
+		topY = y
+	case "bottom":
+		topY = y + h - blockH
+	}
+	if h <= 0 {
+		topY = y
+	}
+
+	pad := math.Ceil(sw + fontSize*0.75 + 12)
+	boxX := int(math.Floor(minTextX - pad))
+	boxY := int(math.Floor(math.Min(y, topY) - pad))
+	boxRight := int(math.Ceil(maxTextX + pad))
+	boxBottom := int(math.Ceil(math.Max(y+h, topY+blockH) + pad))
+
+	bw := boxRight - boxX
+	bh := boxBottom - boxY
+	if bw <= 0 || bh <= 0 {
+		return
+	}
+	if bw > maxDecodedDimension {
+		bw = maxDecodedDimension
+	}
+	if bh > maxDecodedDimension {
+		bh = maxDecodedDimension
+	}
+
+	maskDC := gg.NewContext(bw, bh)
+	maskDC.SetFontFace(face)
+	maskDC.SetColor(color.White)
+	drawCSSTextBlock(maskDC, face, lines, x-float64(boxX), y-float64(boxY), w, h, fontSize, lineSpacing, letterSpacing, hAlign, vAlign)
+
+	srcImg, ok := maskDC.Image().(*image.RGBA)
+	if !ok {
+		return
+	}
+
+	maxR := int(math.Ceil(sw + 0.5))
+	type dilateOffset struct {
+		dx, dy      int
+		weightFixed uint32
+	}
+	kernel := make([]dilateOffset, 0, (2*maxR+1)*(2*maxR+1))
+	for dy := -maxR; dy <= maxR; dy++ {
+		for dx := -maxR; dx <= maxR; dx++ {
+			dist := math.Hypot(float64(dx), float64(dy))
+			if dist > sw+0.5 {
+				continue
+			}
+			wt := sw + 0.5 - dist
+			if wt > 1.0 {
+				wt = 1.0
+			}
+			wf := uint32(math.Round(wt * 256.0))
+			if wf > 0 {
+				kernel = append(kernel, dilateOffset{dx: dx, dy: dy, weightFixed: wf})
+			}
+		}
+	}
+
+	outAlpha := make([]uint8, bw*bh)
+	for py := 0; py < bh; py++ {
+		rowOff := py * srcImg.Stride
+		for px := 0; px < bw; px++ {
+			srcA := srcImg.Pix[rowOff+px*4+3]
+			if srcA == 0 {
+				continue
+			}
+			a32 := uint32(srcA)
+			for _, k := range kernel {
+				nx := px + k.dx
+				ny := py + k.dy
+				if nx < 0 || nx >= bw || ny < 0 || ny >= bh {
+					continue
+				}
+				val := uint8((a32*k.weightFixed + 128) >> 8)
+				outIdx := ny*bw + nx
+				if val > outAlpha[outIdx] {
+					outAlpha[outIdx] = val
+				}
+			}
+		}
+	}
+
+	outlineImg := image.NewNRGBA(image.Rect(0, 0, bw, bh))
+	aScale := uint32(strokeNRGBA.A)
+	for py := 0; py < bh; py++ {
+		outRow := py * bw
+		pixRow := py * outlineImg.Stride
+		for px := 0; px < bw; px++ {
+			oa := outAlpha[outRow+px]
+			if oa == 0 {
+				continue
+			}
+			pOff := pixRow + px*4
+			outlineImg.Pix[pOff] = strokeNRGBA.R
+			outlineImg.Pix[pOff+1] = strokeNRGBA.G
+			outlineImg.Pix[pOff+2] = strokeNRGBA.B
+			if aScale == 255 {
+				outlineImg.Pix[pOff+3] = oa
+			} else {
+				outlineImg.Pix[pOff+3] = uint8((uint32(oa)*aScale + 127) / 255)
+			}
+		}
+	}
+
+	dc.DrawImage(outlineImg, boxX, boxY)
 }
 
 func drawCSSSingleLine(dc *gg.Context, face font.Face, text string, x, centerY, ax float64) {
@@ -1089,16 +1222,9 @@ func renderTextLayerPNG(ctx *LayerRenderContext) {
 
 	// Draw text outline/stroke if specified
 	if layer.StrokeWidth > 0 && layer.StrokeColor != "" {
-		dc.SetColor(parseColor(interpolateString(layer.StrokeColor, vars), opacity))
+		strokeCol := parseColor(interpolateString(layer.StrokeColor, vars), opacity)
 		sw := math.Min(8, layer.StrokeWidth)
-		offsets := [][2]float64{
-			{-sw, 0}, {sw, 0}, {0, -sw}, {0, sw},
-			{-sw * 0.7, -sw * 0.7}, {sw * 0.7, -sw * 0.7},
-			{-sw * 0.7, sw * 0.7}, {sw * 0.7, sw * 0.7},
-		}
-		for _, off := range offsets {
-			drawCSSTextBlock(dc, face, lines, x+off[0], y+off[1], layer.Width, layer.Height, fontSize, lineSpacing, layer.LetterSpacing, hAlign, vAlign)
-		}
+		drawSmoothTextOutline(dc, face, lines, x, y, layer.Width, layer.Height, fontSize, lineSpacing, layer.LetterSpacing, hAlign, vAlign, sw, strokeCol)
 	}
 
 	textColor := layer.Color
@@ -2167,6 +2293,336 @@ func renderLineLayerPNG(ctx *LayerRenderContext) {
 	drawLineMarker(dc, endTip, endAngle, layer.EndCap, sw)
 }
 
+func nextBrushRand(seed uint32) (float64, uint32) {
+	if seed == 0 {
+		seed = 1
+	}
+	seed ^= seed << 13
+	seed ^= seed >> 17
+	seed ^= seed << 5
+	return float64(seed%10000) / 10000.0, seed
+}
+
+func resamplePolylinePoints(pts []Point, spacing float64, maxSamples int) []Point {
+	if len(pts) == 0 {
+		return nil
+	}
+	if len(pts) == 1 {
+		return []Point{pts[0]}
+	}
+	if spacing < 2 {
+		spacing = 2
+	}
+	out := []Point{pts[0]}
+	accum := 0.0
+	for i := 1; i < len(pts); i++ {
+		a, b := pts[i-1], pts[i]
+		dx, dy := b.X-a.X, b.Y-a.Y
+		segLen := math.Hypot(dx, dy)
+		if segLen < 0.001 {
+			continue
+		}
+		dist := spacing - accum
+		for dist <= segLen && len(out) < maxSamples {
+			t := dist / segLen
+			out = append(out, Point{
+				X: a.X + dx*t,
+				Y: a.Y + dy*t,
+			})
+			dist += spacing
+		}
+		accum = segLen - (dist - spacing)
+		if len(out) >= maxSamples {
+			break
+		}
+	}
+	last := pts[len(pts)-1]
+	if len(out) < maxSamples && math.Hypot(last.X-out[len(out)-1].X, last.Y-out[len(out)-1].Y) > 1 {
+		out = append(out, last)
+	}
+	return out
+}
+
+func traceClosedSmoothOutline(dc *gg.Context, pts []Point) {
+	n := len(pts)
+	if n < 3 {
+		return
+	}
+	first := pts[0]
+	last := pts[n-1]
+	dc.MoveTo((last.X+first.X)/2.0, (last.Y+first.Y)/2.0)
+	for i := 0; i < n; i++ {
+		a := pts[i]
+		b := pts[(i+1)%n]
+		dc.QuadraticTo(a.X, a.Y, (a.X+b.X)/2.0, (a.Y+b.Y)/2.0)
+	}
+	dc.ClosePath()
+}
+
+func traceDrawStrokePath(dc *gg.Context, layer Layer, stroke DrawStroke, pts []Point, outlinePts []Point, colStr string, sw, alpha float64, brush, dash string, smooth bool) {
+	if len(pts) == 1 {
+		if brush == "spray" {
+			s := int(math.Round(pts[0].X*31 + pts[0].Y*17))
+			if s == 0 {
+				s = 42
+			}
+			seed := uint32(s)
+			radius := sw * 1.05
+			for i := 0; i < 28; i++ {
+				var u1, u2, u3, u4 float64
+				u1, seed = nextBrushRand(seed)
+				u2, seed = nextBrushRand(seed)
+				u3, seed = nextBrushRand(seed)
+				u4, seed = nextBrushRand(seed)
+				angle := u1 * math.Pi * 2
+				dist := (u2 + u3) * 0.5 * radius
+				dotR := math.Max(0.45, math.Min(1.3, 0.45+u4*0.75))
+				dc.SetColor(parseColor(colStr, alpha*(0.14+(1-dist/radius)*0.42)))
+				dc.DrawCircle(pts[0].X+math.Cos(angle)*dist, pts[0].Y+math.Sin(angle)*dist, dotR)
+				dc.Fill()
+			}
+			return
+		}
+		dc.SetColor(parseColor(colStr, alpha))
+		dc.DrawCircle(pts[0].X, pts[0].Y, sw/2)
+		dc.Fill()
+		return
+	}
+
+	if brush == "spray" {
+		samples := resamplePolylinePoints(pts, math.Max(2, sw*0.22), 260)
+		s := int(math.Round(pts[0].X*53 + pts[0].Y*37))
+		if s == 0 {
+			s = 97
+		}
+		seed := uint32(s)
+		radius := sw * 1.05
+		perStep := int(math.Round(sw * 0.9))
+		if perStep < 8 {
+			perStep = 8
+		}
+		if perStep > 18 {
+			perStep = 18
+		}
+		for _, p := range samples {
+			for k := 0; k < perStep; k++ {
+				var u1, u2, u3, u4 float64
+				u1, seed = nextBrushRand(seed)
+				u2, seed = nextBrushRand(seed)
+				u3, seed = nextBrushRand(seed)
+				u4, seed = nextBrushRand(seed)
+				angle := u1 * math.Pi * 2
+				dist := (u2 + u3) * 0.5 * radius
+				dotR := math.Max(0.45, math.Min(1.3, 0.45+u4*0.75))
+				dc.SetColor(parseColor(colStr, alpha*(0.14+(1-dist/radius)*0.42)))
+				dc.DrawCircle(p.X+math.Cos(angle)*dist, p.Y+math.Sin(angle)*dist, dotR)
+				dc.Fill()
+			}
+		}
+		return
+	}
+
+	isDashed := dash != "" && !strings.EqualFold(dash, "solid")
+	hasOutline := len(outlinePts) >= 3 && !isDashed
+
+	if hasOutline {
+		dc.SetFillRuleWinding()
+		switch brush {
+		case "brush":
+			dc.SetLineCapRound()
+			dc.SetLineJoinRound()
+			dc.SetDash()
+			dc.SetColor(parseColor(colStr, alpha*0.22))
+			traceClosedSmoothOutline(dc, outlinePts)
+			dc.FillPreserve()
+			dc.SetLineWidth(math.Max(1, sw*0.22))
+			dc.Stroke()
+			dc.SetColor(parseColor(colStr, alpha*0.92))
+			traceClosedSmoothOutline(dc, outlinePts)
+			dc.Fill()
+		case "pencil":
+			dc.SetColor(parseColor(colStr, alpha*0.82))
+			traceClosedSmoothOutline(dc, outlinePts)
+			dc.Fill()
+
+			samples := resamplePolylinePoints(pts, math.Max(2, sw*0.45), 220)
+			s := int(math.Round(pts[0].X*13 + pts[0].Y*29))
+			if s == 0 {
+				s = 19
+			}
+			seed := uint32(s)
+			spread := sw * 0.38
+			for _, p := range samples {
+				for g := 0; g < 2; g++ {
+					var u1, u2, u3 float64
+					u1, seed = nextBrushRand(seed)
+					u2, seed = nextBrushRand(seed)
+					u3, seed = nextBrushRand(seed)
+					ox := (u1 - 0.5) * spread * 2
+					oy := (u2 - 0.5) * spread * 2
+					dotR := math.Max(0.4, math.Min(0.95, 0.4+u3*0.5))
+					dc.SetColor(parseColor(colStr, alpha*(0.25+u3*0.35)))
+					dc.DrawCircle(p.X+ox, p.Y+oy, dotR)
+					dc.Fill()
+				}
+			}
+		case "crayon":
+			dc.SetColor(parseColor(colStr, alpha*0.52))
+			traceClosedSmoothOutline(dc, outlinePts)
+			dc.Fill()
+
+			samples := resamplePolylinePoints(pts, math.Max(2, sw*0.2), 260)
+			s := int(math.Round(pts[0].X*41 + pts[0].Y*23))
+			if s == 0 {
+				s = 73
+			}
+			seed := uint32(s)
+			spread := sw * 0.42
+			perStep := int(math.Round(sw * 0.7))
+			if perStep < 6 {
+				perStep = 6
+			}
+			if perStep > 14 {
+				perStep = 14
+			}
+			for _, p := range samples {
+				for k := 0; k < perStep; k++ {
+					var u1, u2, u3 float64
+					u1, seed = nextBrushRand(seed)
+					u2, seed = nextBrushRand(seed)
+					u3, seed = nextBrushRand(seed)
+					angle := u1 * math.Pi * 2
+					dist := math.Sqrt(u2) * spread
+					dotR := math.Max(0.45, math.Min(1.25, 0.45+u3*0.75))
+					dc.SetColor(parseColor(colStr, alpha*(0.32+u3*0.5)))
+					dc.DrawCircle(p.X+math.Cos(angle)*dist, p.Y+math.Sin(angle)*dist, dotR)
+					dc.Fill()
+				}
+			}
+		default:
+			// "pen", "marker", "highlighter"
+			dc.SetColor(parseColor(colStr, alpha))
+			traceClosedSmoothOutline(dc, outlinePts)
+			dc.Fill()
+		}
+		return
+	}
+
+	switch brush {
+	case "highlighter":
+		dc.SetColor(parseColor(colStr, alpha))
+		dc.SetLineWidth(sw)
+		dc.SetLineCapButt()
+		dc.SetLineJoinRound()
+		dc.SetDash()
+		tracePolylinePath(dc, pts, smooth)
+		dc.Stroke()
+	case "marker":
+		dc.SetColor(parseColor(colStr, alpha))
+		dc.SetLineWidth(sw)
+		applyLineCapAndDash(dc, "square", dash, sw)
+		dc.SetLineJoinBevel()
+		tracePolylinePath(dc, pts, smooth)
+		dc.Stroke()
+		dc.SetDash()
+	case "brush":
+		dc.SetLineCapRound()
+		dc.SetLineJoinRound()
+		dc.SetDash()
+		passes := []struct {
+			widthScale float64
+			alphaScale float64
+		}{
+			{1.45, 0.18},
+			{1.15, 0.38},
+			{0.85, 0.88},
+		}
+		for _, p := range passes {
+			dc.SetColor(parseColor(colStr, alpha*p.alphaScale))
+			dc.SetLineWidth(math.Max(1, sw*p.widthScale))
+			tracePolylinePath(dc, pts, smooth)
+			dc.Stroke()
+		}
+	case "pencil":
+		dc.SetColor(parseColor(colStr, alpha*0.78))
+		dc.SetLineWidth(math.Max(1, sw*0.78))
+		applyLineCapAndDash(dc, "round", dash, sw)
+		tracePolylinePath(dc, pts, false)
+		dc.Stroke()
+		dc.SetDash()
+
+		samples := resamplePolylinePoints(pts, math.Max(2, sw*0.45), 220)
+		s := int(math.Round(pts[0].X*13 + pts[0].Y*29))
+		if s == 0 {
+			s = 19
+		}
+		seed := uint32(s)
+		spread := sw * 0.38
+		for _, p := range samples {
+			for g := 0; g < 2; g++ {
+				var u1, u2, u3 float64
+				u1, seed = nextBrushRand(seed)
+				u2, seed = nextBrushRand(seed)
+				u3, seed = nextBrushRand(seed)
+				ox := (u1 - 0.5) * spread * 2
+				oy := (u2 - 0.5) * spread * 2
+				dotR := math.Max(0.4, math.Min(0.95, 0.4+u3*0.5))
+				dc.SetColor(parseColor(colStr, alpha*(0.25+u3*0.35)))
+				dc.DrawCircle(p.X+ox, p.Y+oy, dotR)
+				dc.Fill()
+			}
+		}
+	case "crayon":
+		dc.SetColor(parseColor(colStr, alpha*0.45))
+		dc.SetLineWidth(math.Max(1, sw*0.7))
+		dc.SetLineCapRound()
+		dc.SetLineJoinRound()
+		dc.SetDash()
+		tracePolylinePath(dc, pts, false)
+		dc.Stroke()
+
+		samples := resamplePolylinePoints(pts, math.Max(2, sw*0.2), 260)
+		s := int(math.Round(pts[0].X*41 + pts[0].Y*23))
+		if s == 0 {
+			s = 73
+		}
+		seed := uint32(s)
+		spread := sw * 0.42
+		perStep := int(math.Round(sw * 0.7))
+		if perStep < 6 {
+			perStep = 6
+		}
+		if perStep > 14 {
+			perStep = 14
+		}
+		for _, p := range samples {
+			for k := 0; k < perStep; k++ {
+				var u1, u2, u3 float64
+				u1, seed = nextBrushRand(seed)
+				u2, seed = nextBrushRand(seed)
+				u3, seed = nextBrushRand(seed)
+				angle := u1 * math.Pi * 2
+				dist := math.Sqrt(u2) * spread
+				dotR := math.Max(0.45, math.Min(1.25, 0.45+u3*0.75))
+				dc.SetColor(parseColor(colStr, alpha*(0.32+u3*0.5)))
+				dc.DrawCircle(p.X+math.Cos(angle)*dist, p.Y+math.Sin(angle)*dist, dotR)
+				dc.Fill()
+			}
+		}
+	default:
+		dc.SetColor(parseColor(colStr, alpha))
+		dc.SetLineWidth(sw)
+		cap := layer.LineCap
+		if strings.TrimSpace(cap) == "" {
+			cap = "round"
+		}
+		applyLineCapAndDash(dc, cap, dash, sw)
+		tracePolylinePath(dc, pts, smooth)
+		dc.Stroke()
+		dc.SetDash()
+	}
+}
+
 func renderDrawLayerPNG(ctx *LayerRenderContext) {
 	dc, layer, vars, x, y, opacity := ctx.DC, ctx.Layer, ctx.Vars, ctx.X, ctx.Y, ctx.Opacity
 	w, h := layer.Width, layer.Height
@@ -2201,6 +2657,17 @@ func renderDrawLayerPNG(ctx *LayerRenderContext) {
 			pts = append(pts, Point{X: x + p.X*w, Y: y + p.Y*h})
 		}
 
+		var outlinePts []Point
+		if len(stroke.Outline) >= 3 {
+			outlinePts = make([]Point, 0, len(stroke.Outline))
+			for j, p := range stroke.Outline {
+				if j >= maxOutlinePoints {
+					break
+				}
+				outlinePts = append(outlinePts, Point{X: x + p.X*w, Y: y + p.Y*h})
+			}
+		}
+
 		colRaw := stroke.Color
 		if strings.TrimSpace(colRaw) == "" {
 			colRaw = layer.Color
@@ -2226,25 +2693,28 @@ func renderDrawLayerPNG(ctx *LayerRenderContext) {
 			dash = layer.DashStyle
 		}
 
-		if len(pts) == 1 {
-			if hasShadow {
-				dc.SetColor(parseColor(shadowCol, opacity*0.3))
-				dc.DrawCircle(pts[0].X, pts[0].Y+2, sw/2+2)
-				dc.Fill()
-			}
-			dc.SetColor(parseColor(colStr, opacity))
-			dc.DrawCircle(pts[0].X, pts[0].Y, sw/2)
-			dc.Fill()
-			continue
+		brush := strings.ToLower(strings.TrimSpace(stroke.BrushType))
+		if brush == "" {
+			brush = strings.ToLower(strings.TrimSpace(layer.BrushType))
+		}
+		if brush == "" {
+			brush = "pen"
 		}
 
-		if hasShadow {
+		strokeAlpha := opacity
+		if stroke.Opacity > 0 && stroke.Opacity <= 1 {
+			strokeAlpha = opacity * stroke.Opacity
+		} else if brush == "highlighter" && stroke.Opacity <= 0 {
+			strokeAlpha = opacity * 0.35
+		}
+
+		if hasShadow && len(pts) > 1 && brush != "spray" && brush != "highlighter" {
 			dc.Push()
 			dc.Translate(0, 2)
 			applyLineCapAndDash(dc, layer.LineCap, dash, sw)
 			for s := 2; s >= 1; s-- {
 				dc.SetLineWidth(sw + float64(s)*2)
-				dc.SetColor(parseColor(shadowCol, (opacity*0.3)/2))
+				dc.SetColor(parseColor(shadowCol, (strokeAlpha*0.3)/2))
 				tracePolylinePath(dc, pts, smooth)
 				dc.Stroke()
 			}
@@ -2252,11 +2722,6 @@ func renderDrawLayerPNG(ctx *LayerRenderContext) {
 			dc.Pop()
 		}
 
-		dc.SetColor(parseColor(colStr, opacity))
-		dc.SetLineWidth(sw)
-		applyLineCapAndDash(dc, layer.LineCap, dash, sw)
-		tracePolylinePath(dc, pts, smooth)
-		dc.Stroke()
-		dc.SetDash()
+		traceDrawStrokePath(dc, layer, stroke, pts, outlinePts, colStr, sw, strokeAlpha, brush, dash, smooth)
 	}
 }

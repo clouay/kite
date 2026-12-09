@@ -9,7 +9,6 @@ import { cn } from "@/lib/utils";
 import { useImageEditorStore } from "@/lib/image/state";
 import { Layer } from "@/lib/types/image.gen";
 import {
-  CogIcon,
   LayersIcon,
   LayoutTemplateIcon,
   Maximize2Icon,
@@ -31,7 +30,6 @@ interface Props {
   onOpenLayers: () => void;
   onOpenCanvasSettings: () => void;
   onOpenTemplates: () => void;
-  onOpenSettings: () => void;
   onFitView: () => void;
   onUndo?: () => void;
   onRedo?: () => void;
@@ -49,7 +47,6 @@ export default function ImageMobileBottomBar({
   onOpenLayers,
   onOpenCanvasSettings,
   onOpenTemplates,
-  onOpenSettings,
   onFitView,
   onUndo,
   onRedo,
@@ -175,10 +172,6 @@ export default function ImageMobileBottomBar({
             <DropdownMenuItem onClick={onOpenTemplates}>
               <LayoutTemplateIcon className="h-4 w-4 mr-2 text-muted-foreground" />
               Starter Templates
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={onOpenSettings}>
-              <CogIcon className="h-4 w-4 mr-2 text-muted-foreground" />
-              Editor Settings
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>

@@ -3,7 +3,13 @@ import { PenToolIcon } from "lucide-react";
 import env from "@/lib/env/client";
 import { Layer } from "@/lib/types/image.gen";
 import { useImageEditorStore } from "@/lib/image/state";
-import { buildSmoothSvgPath, getSvgDashArray } from "@/lib/image/vectorPath";
+import {
+  DRAW_BRUSH_PRESETS,
+  computeStrokeOutline,
+  getBrushPreset,
+  normalizeBrushType,
+  renderDrawStrokeSvg,
+} from "@/lib/image/drawBrushes";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { NumberInput } from "@/components/ui/number-input";
@@ -50,42 +56,33 @@ export function DrawCanvas({ layer, resolveColor }: LayerRenderProps) {
             : undefined,
       }}
     >
-      {strokes.map((stroke, idx) => {
-        if (!stroke.points || stroke.points.length === 0) return null;
-        const pts = stroke.points.map((p) => ({ x: p.x * w, y: p.y * h }));
-        const col = resolveColor(stroke.color || layer.color, "#ffffff");
-        const sw = Math.min(40, Math.max(1, stroke.stroke_width || layer.stroke_width || 4));
-        const dash = getSvgDashArray(
-          stroke.dash_style || layer.dash_style,
-          sw,
-          lineCap
-        );
-
-        if (pts.length === 1) {
-          return (
-            <circle
-              key={idx}
-              cx={pts[0].x}
-              cy={pts[0].y}
-              r={sw / 2}
-              fill={col}
-            />
-          );
-        }
-
-        return (
-          <path
-            key={idx}
-            d={buildSmoothSvgPath(pts, smooth)}
-            fill="none"
-            stroke={col}
-            strokeWidth={sw}
-            strokeLinecap={lineCap}
-            strokeLinejoin="round"
-            strokeDasharray={dash}
-          />
-        );
-      })}
+      {strokes.map((stroke, idx) =>
+        renderDrawStrokeSvg({
+          key: idx,
+          points: (stroke.points || []).map((p) => ({
+            x: p.x * w,
+            y: p.y * h,
+            ...(p.p !== undefined ? { p: p.p } : {}),
+          })),
+          outline:
+            stroke.outline && stroke.outline.length >= 3
+              ? stroke.outline.map((p) => ({
+                  x: p.x * w,
+                  y: p.y * h,
+                }))
+              : undefined,
+          color: resolveColor(stroke.color || layer.color, "#ffffff"),
+          strokeWidth: Math.min(
+            40,
+            Math.max(1, stroke.stroke_width || layer.stroke_width || 4)
+          ),
+          dashStyle: stroke.dash_style || layer.dash_style,
+          brushType: stroke.brush_type || layer.brush_type,
+          opacity: stroke.opacity,
+          smooth,
+          lineCapOverride: layer.line_cap ? lineCap : undefined,
+        })
+      )}
     </svg>
   );
 }
@@ -93,15 +90,47 @@ export function DrawCanvas({ layer, resolveColor }: LayerRenderProps) {
 export function DrawSettings({ layer, onUpdate }: LayerInspectorProps) {
   const startDrawMode = useImageEditorStore((s) => s.startDrawMode);
   const strokes = layer.strokes || [];
+  const activeBrush = normalizeBrushType(layer.brush_type);
   const thickness = Math.min(40, Math.max(1, layer.stroke_width || 4));
 
   const updateAllStrokeProps = (
-    patch: Partial<{ color: string; stroke_width: number; dash_style: string }>
+    patch: Partial<{
+      color: string;
+      stroke_width: number;
+      dash_style: string;
+      brush_type: string;
+    }>
   ) => {
-    const nextStrokes = strokes.map((s) => ({
-      ...s,
-      ...patch,
-    }));
+    const w = Math.max(1, layer.width || 1);
+    const h = Math.max(1, layer.height || 1);
+    const shouldRecomputeOutline =
+      patch.brush_type !== undefined || patch.stroke_width !== undefined;
+
+    const nextStrokes = strokes.map((s) => {
+      const merged = { ...s, ...patch };
+      if (!shouldRecomputeOutline) return merged;
+      const nextBrush = normalizeBrushType(merged.brush_type || layer.brush_type);
+      const nextSw = Math.min(
+        40,
+        Math.max(1, merged.stroke_width || layer.stroke_width || 4)
+      );
+      const pxPts = (merged.points || []).map((p) => ({
+        x: p.x * w,
+        y: p.y * h,
+        ...(p.p !== undefined ? { p: p.p } : {}),
+      }));
+      const outlinePx = computeStrokeOutline(pxPts, nextBrush, nextSw);
+      return {
+        ...merged,
+        outline:
+          outlinePx.length >= 3
+            ? outlinePx.map((p) => ({
+                x: Number((p.x / w).toFixed(4)),
+                y: Number((p.y / h).toFixed(4)),
+              }))
+            : undefined,
+      };
+    });
     onUpdate({
       ...patch,
       strokes: nextStrokes,
@@ -119,20 +148,41 @@ export function DrawSettings({ layer, onUpdate }: LayerInspectorProps) {
           onClick={() =>
             startDrawMode({
               targetLayerId: layer.id,
-              tool: "freehand",
+              tool: "draw",
+              brushType: activeBrush,
               color: layer.color || "#ffffff",
-              strokeWidth: Math.min(32, thickness),
+              strokeWidth: Math.min(40, thickness),
+              opacity: getBrushPreset(activeBrush).defaultOpacity,
               dashStyle: (layer.dash_style as any) || "solid",
               smooth: layer.smooth !== false,
             })
           }
         >
-          Add strokes on canvas
+          Open Draw tools
         </Button>
         <div className="text-[11px] text-muted-foreground">
           {strokes.length} {strokes.length === 1 ? "stroke" : "strokes"} in this
           drawing
         </div>
+      </div>
+
+      <div className="space-y-1.5">
+        <Label className="text-xs text-muted-foreground">Brush Type</Label>
+        <Select
+          value={activeBrush}
+          onValueChange={(brush_type) => updateAllStrokeProps({ brush_type })}
+        >
+          <SelectTrigger>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {DRAW_BRUSH_PRESETS.map((b) => (
+              <SelectItem key={b.id} value={b.id}>
+                {b.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </div>
 
       <div className="space-y-1.5">

@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from "react";
 import { MinusIcon } from "lucide-react";
-import { useViewport } from "@xyflow/react";
+import { useReactFlow } from "@xyflow/react";
 import env from "@/lib/env/client";
 import { Layer, Point } from "@/lib/types/image.gen";
 import { useImageEditorStore } from "@/lib/image/state";
@@ -97,7 +97,7 @@ export function LineCanvas({ layer, resolveColor }: LayerRenderProps) {
   const updateLayerTransient = useImageEditorStore(
     (s) => s.updateLayerTransient
   );
-  const viewport = useViewport();
+  const { getViewport } = useReactFlow();
 
   const [axisSnapGuides, setAxisSnapGuides] = useState<{
     x?: number;
@@ -135,7 +135,7 @@ export function LineCanvas({ layer, resolveColor }: LayerRenderProps) {
     const originPt = { ...initialCanvasPts[vertexIndex] };
     const startMouseX = e.clientX;
     const startMouseY = e.clientY;
-    const zoom = viewport.zoom || 1;
+    const zoom = getViewport().zoom || 1;
     const rad = -((layer.rotation || 0) * Math.PI) / 180;
     const cosR = Math.cos(rad);
     const sinR = Math.sin(rad);
@@ -281,7 +281,7 @@ export function LineCanvas({ layer, resolveColor }: LayerRenderProps) {
     const startCtrl = { ...geom.controlPoint };
     const startMouseX = e.clientX;
     const startMouseY = e.clientY;
-    const zoom = viewport.zoom || 1;
+    const zoom = getViewport().zoom || 1;
     const rad = -((layer.rotation || 0) * Math.PI) / 180;
     const cosR = Math.cos(rad);
     const sinR = Math.sin(rad);
@@ -361,10 +361,10 @@ export function LineCanvas({ layer, resolveColor }: LayerRenderProps) {
             y1={-120}
             x2={axisSnapGuides.x}
             y2={h + 120}
-            stroke="hsl(var(--primary))"
+            stroke="hsl(var(--foreground))"
             strokeWidth={1}
             strokeDasharray="4 3"
-            opacity={0.75}
+            opacity={0.8}
           />
         )}
         {axisSnapGuides?.y !== undefined && (
@@ -373,10 +373,10 @@ export function LineCanvas({ layer, resolveColor }: LayerRenderProps) {
             y1={axisSnapGuides.y}
             x2={w + 120}
             y2={axisSnapGuides.y}
-            stroke="hsl(var(--primary))"
+            stroke="hsl(var(--foreground))"
             strokeWidth={1}
             strokeDasharray="4 3"
-            opacity={0.75}
+            opacity={0.8}
           />
         )}
 

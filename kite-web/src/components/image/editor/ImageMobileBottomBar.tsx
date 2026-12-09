@@ -14,6 +14,7 @@ import {
   Maximize2Icon,
   MoreHorizontalIcon,
   PencilIcon,
+  PenToolIcon,
   PlusIcon,
   Redo2Icon,
   SlidersHorizontalIcon,
@@ -30,6 +31,7 @@ interface Props {
   onOpenLayers: () => void;
   onOpenCanvasSettings: () => void;
   onOpenTemplates: () => void;
+  onStartDraw?: () => void;
   onFitView: () => void;
   onUndo?: () => void;
   onRedo?: () => void;
@@ -47,6 +49,7 @@ export default function ImageMobileBottomBar({
   onOpenLayers,
   onOpenCanvasSettings,
   onOpenTemplates,
+  onStartDraw,
   onFitView,
   onUndo,
   onRedo,
@@ -54,14 +57,16 @@ export default function ImageMobileBottomBar({
   canRedo = false,
   layerCount = 0,
 }: Props) {
-  const layers = useImageEditorStore((s) => s.template.data?.layers || []);
-  const selectedLayer =
-    selectedLayerId && selectedLayerId !== "canvas"
-      ? layers.find((l: Layer) => l.id === selectedLayerId)
-      : null;
+  const selectedLayerName = useImageEditorStore((s) => {
+    if (!selectedLayerId || selectedLayerId === "canvas") return null;
+    return (
+      s.template.data?.layers?.find((l: Layer) => l.id === selectedLayerId)
+        ?.name ?? null
+    );
+  });
 
   const selectionTitle =
-    selectedLayerId === "canvas" ? "Canvas" : selectedLayer?.name || "Layer";
+    selectedLayerId === "canvas" ? "Canvas" : selectedLayerName || "Layer";
 
   return (
     <div
@@ -165,6 +170,12 @@ export default function ImageMobileBottomBar({
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent side="top" align="end">
+            {onStartDraw && (
+              <DropdownMenuItem onClick={onStartDraw}>
+                <PenToolIcon className="h-4 w-4 mr-2 text-muted-foreground" />
+                Draw
+              </DropdownMenuItem>
+            )}
             <DropdownMenuItem onClick={onOpenCanvasSettings}>
               <SlidersHorizontalIcon className="h-4 w-4 mr-2 text-muted-foreground" />
               Canvas Settings

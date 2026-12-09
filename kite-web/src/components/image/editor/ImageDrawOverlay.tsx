@@ -13,11 +13,12 @@ import {
 } from "@/lib/image/drawBrushes";
 import {
   StrokeInput,
-  denormalizeDrawStrokes,
-  normalizeStrokesToLayerBox,
   simplifyPoints,
 } from "@/lib/image/vectorPath";
-import ImageDrawPopout from "./ImageDrawPopout";
+import {
+  computeTwoFingerViewport,
+  getTouchMidpointAndDistance,
+} from "@/lib/image/viewportGesture";
 
 function distPointToSegment(p: Point, a: Point, b: Point): number {
   const dx = b.x - a.x;
@@ -56,35 +57,34 @@ function strokeHitsPoint(
 
 interface ImageDrawOverlayProps {
   isPanning?: boolean;
-  onTogglePan?: () => void;
-  onResumeDraw?: () => void;
-  commitRef?: React.MutableRefObject<(() => void) | null>;
 }
 
 export default function ImageDrawOverlay({
   isPanning = false,
-  onTogglePan,
-  onResumeDraw,
-  commitRef,
 }: ImageDrawOverlayProps) {
   const drawSession = useImageEditorStore((s) => s.drawSession);
   const template = useImageEditorStore((s) => s.template);
-  const updateDrawSession = useImageEditorStore((s) => s.updateDrawSession);
+  const setDrawDraftStrokes = useImageEditorStore((s) => s.setDrawDraftStrokes);
+  const pushDrawUndoSnapshot = useImageEditorStore(
+    (s) => s.pushDrawUndoSnapshot
+  );
+  const undoDrawStroke = useImageEditorStore((s) => s.undoDrawStroke);
+  const redoDrawStroke = useImageEditorStore((s) => s.redoDrawStroke);
   const commitDrawSession = useImageEditorStore((s) => s.commitDrawSession);
   const stopDrawMode = useImageEditorStore((s) => s.stopDrawMode);
 
   const { screenToFlowPosition, getViewport, setViewport } = useReactFlow();
   const viewport = useViewport();
 
-  const [strokes, setStrokes] = useState<StrokeInput[]>([]);
-  const [undoStack, setUndoStack] = useState<StrokeInput[][]>([]);
-  const [redoStack, setRedoStack] = useState<StrokeInput[][]>([]);
+  const strokes = drawSession.draftStrokes;
+  const effectivePanning = isPanning || drawSession.isPanning;
+
   const [activeStroke, setActiveStroke] = useState<StrokeInput | null>(null);
   const [cursorFlowPos, setCursorFlowPos] = useState<Point | null>(null);
   const [isMiddlePanning, setIsMiddlePanning] = useState(false);
   const [, setPhotoTick] = useState(0);
 
-  const strokesRef = useRef<StrokeInput[]>([]);
+  const strokesRef = useRef<StrokeInput[]>(strokes);
   strokesRef.current = strokes;
 
   const captureRef = useRef<HTMLDivElement>(null);
@@ -97,6 +97,25 @@ export default function ImageDrawOverlay({
     clientY: number;
     vp: Viewport;
   } | null>(null);
+  const activeTouchPointersRef = useRef<Map<number, { x: number; y: number }>>(
+    new Map()
+  );
+  const twoFingerGestureRef = useRef(false);
+  const pinchStartRef = useRef<{
+    startMid: { x: number; y: number };
+    startDist: number;
+    startVp: Viewport;
+  } | null>(null);
+  const pinchRafRef = useRef<number | null>(null);
+  const pendingPinchVpRef = useRef<Viewport | null>(null);
+
+  const cancelPendingPinchVp = useCallback(() => {
+    if (pinchRafRef.current !== null) {
+      cancelAnimationFrame(pinchRafRef.current);
+      pinchRafRef.current = null;
+    }
+    pendingPinchVpRef.current = null;
+  }, []);
 
   useEffect(() => {
     const onPhotoColors = () => setPhotoTick((t) => t + 1);
@@ -131,46 +150,28 @@ export default function ImageDrawOverlay({
     [template.sample_data, template.data?.layers]
   );
 
-  const syncStrokes = useCallback(
-    (next: StrokeInput[]) => {
-      strokesRef.current = next;
-      setStrokes(next);
-      updateDrawSession({ draftStrokes: next });
-    },
-    [updateDrawSession]
-  );
-
   useEffect(() => {
     if (!drawSession.active) {
-      strokesRef.current = [];
-      setStrokes([]);
-      setUndoStack([]);
-      setRedoStack([]);
       setActiveStroke(null);
       setCursorFlowPos(null);
       activeStrokeRef.current = null;
       isDrawingRef.current = false;
       isErasingRef.current = false;
       eraseSnapshotRef.current = null;
-      return;
     }
-
-    if (drawSession.targetLayerId) {
-      const targetLayer = useImageEditorStore
-        .getState()
-        .template.data.layers.find((l) => l.id === drawSession.targetLayerId);
-      if (targetLayer && targetLayer.type === "draw") {
-        const initial = denormalizeDrawStrokes(targetLayer);
-        syncStrokes(initial);
-        setUndoStack([]);
-        setRedoStack([]);
-        return;
-      }
+    if (!drawSession.active || effectivePanning) {
+      cancelPendingPinchVp();
+      activeTouchPointersRef.current.clear();
+      twoFingerGestureRef.current = false;
+      pinchStartRef.current = null;
     }
-    syncStrokes([]);
-    setUndoStack([]);
-    setRedoStack([]);
-  }, [drawSession.active, drawSession.targetLayerId, syncStrokes]);
+    return () => cancelPendingPinchVp();
+  }, [
+    drawSession.active,
+    drawSession.targetLayerId,
+    effectivePanning,
+    cancelPendingPinchVp,
+  ]);
 
   const toCanvasPoint = useCallback(
     (clientX: number, clientY: number): Point => {
@@ -178,42 +179,6 @@ export default function ImageDrawOverlay({
     },
     [screenToFlowPosition]
   );
-
-  const handleUndo = useCallback(() => {
-    if (undoStack.length === 0) return;
-    const previous = undoStack[undoStack.length - 1];
-    setUndoStack((prev) => prev.slice(0, -1));
-    setRedoStack((r) => [...r, strokesRef.current]);
-    syncStrokes(previous);
-  }, [undoStack, syncStrokes]);
-
-  const handleRedo = useCallback(() => {
-    if (redoStack.length === 0) return;
-    const next = redoStack[redoStack.length - 1];
-    setRedoStack((prev) => prev.slice(0, -1));
-    setUndoStack((u) => [...u, strokesRef.current]);
-    syncStrokes(next);
-  }, [redoStack, syncStrokes]);
-
-  const handleClear = useCallback(() => {
-    if (strokesRef.current.length === 0) return;
-    setUndoStack((prev) => [...prev, strokesRef.current]);
-    setRedoStack([]);
-    syncStrokes([]);
-  }, [syncStrokes]);
-
-  const handleCommit = useCallback(() => {
-    updateDrawSession({ draftStrokes: strokesRef.current });
-    commitDrawSession();
-  }, [updateDrawSession, commitDrawSession]);
-
-  useEffect(() => {
-    if (!commitRef) return;
-    commitRef.current = drawSession.active ? handleCommit : null;
-    return () => {
-      commitRef.current = null;
-    };
-  }, [commitRef, drawSession.active, handleCommit]);
 
   useEffect(() => {
     const el = captureRef.current;
@@ -235,7 +200,7 @@ export default function ImageDrawOverlay({
 
     el.addEventListener("wheel", handleWheel, { passive: false });
     return () => el.removeEventListener("wheel", handleWheel);
-  }, [drawSession.active, isPanning, getViewport, setViewport]);
+  }, [drawSession.active, effectivePanning, getViewport, setViewport]);
 
   useEffect(() => {
     if (!drawSession.active) return;
@@ -254,27 +219,33 @@ export default function ImageDrawOverlay({
       }
       if (e.key === "Enter" && !inInput) {
         e.preventDefault();
-        handleCommit();
+        commitDrawSession();
         return;
       }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
         e.preventDefault();
         if (e.shiftKey) {
-          handleRedo();
+          redoDrawStroke();
         } else {
-          handleUndo();
+          undoDrawStroke();
         }
         return;
       }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") {
         e.preventDefault();
-        handleRedo();
+        redoDrawStroke();
       }
     }
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [drawSession.active, stopDrawMode, handleCommit, handleUndo, handleRedo]);
+  }, [
+    drawSession.active,
+    stopDrawMode,
+    commitDrawSession,
+    undoDrawStroke,
+    redoDrawStroke,
+  ]);
 
   if (!drawSession.active) return null;
 
@@ -286,7 +257,7 @@ export default function ImageDrawOverlay({
       if (!eraseSnapshotRef.current) {
         eraseSnapshotRef.current = current;
       }
-      syncStrokes(filtered);
+      setDrawDraftStrokes(filtered, false);
     }
   };
 
@@ -304,11 +275,59 @@ export default function ImageDrawOverlay({
       return;
     }
 
-    if (isPanning) return;
+    if (effectivePanning) return;
     if (e.button !== 0 && e.pointerType === "mouse") return;
+
+    if (e.pointerType === "touch") {
+      activeTouchPointersRef.current.set(e.pointerId, {
+        x: e.clientX,
+        y: e.clientY,
+      });
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore capture errors on synthetic/unsupported pointers.
+      }
+      if (activeTouchPointersRef.current.size >= 2) {
+        e.stopPropagation();
+        e.preventDefault();
+        twoFingerGestureRef.current = true;
+        isDrawingRef.current = false;
+        activeStrokeRef.current = null;
+        setActiveStroke(null);
+        if (isErasingRef.current) {
+          if (eraseSnapshotRef.current) {
+            setDrawDraftStrokes(eraseSnapshotRef.current, false);
+            eraseSnapshotRef.current = null;
+          }
+          isErasingRef.current = false;
+        }
+        const pts = Array.from(activeTouchPointersRef.current.values());
+        if (pts.length >= 2 && captureRef.current) {
+          const rect = captureRef.current.getBoundingClientRect();
+          const { midX, midY, dist } = getTouchMidpointAndDistance(
+            pts[0],
+            pts[1],
+            rect
+          );
+          pinchStartRef.current = {
+            startMid: { x: midX, y: midY },
+            startDist: dist,
+            startVp: getViewport(),
+          };
+        }
+        return;
+      }
+      if (twoFingerGestureRef.current) return;
+    }
+
     e.stopPropagation();
     e.preventDefault();
-    e.currentTarget.setPointerCapture(e.pointerId);
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore capture errors on synthetic/unsupported pointers.
+    }
 
     const rawPt = toCanvasPoint(e.clientX, e.clientY);
     const pt: Point = {
@@ -353,7 +372,51 @@ export default function ImageDrawOverlay({
       return;
     }
 
-    if (isPanning) return;
+    if (effectivePanning) return;
+
+    if (
+      e.pointerType === "touch" &&
+      activeTouchPointersRef.current.has(e.pointerId)
+    ) {
+      activeTouchPointersRef.current.set(e.pointerId, {
+        x: e.clientX,
+        y: e.clientY,
+      });
+      if (twoFingerGestureRef.current) {
+        e.stopPropagation();
+        if (
+          activeTouchPointersRef.current.size >= 2 &&
+          pinchStartRef.current &&
+          captureRef.current
+        ) {
+          const pts = Array.from(activeTouchPointersRef.current.values());
+          const rect = captureRef.current.getBoundingClientRect();
+          const { midX, midY, dist } = getTouchMidpointAndDistance(
+            pts[0],
+            pts[1],
+            rect
+          );
+          pendingPinchVpRef.current = computeTwoFingerViewport(
+            pinchStartRef.current.startVp,
+            pinchStartRef.current.startMid,
+            { x: midX, y: midY },
+            pinchStartRef.current.startDist,
+            dist
+          );
+          if (pinchRafRef.current === null) {
+            pinchRafRef.current = requestAnimationFrame(() => {
+              pinchRafRef.current = null;
+              if (pendingPinchVpRef.current) {
+                const vp = pendingPinchVpRef.current;
+                pendingPinchVpRef.current = null;
+                setViewport(vp);
+              }
+            });
+          }
+        }
+        return;
+      }
+    }
 
     const pt = toCanvasPoint(e.clientX, e.clientY);
     setCursorFlowPos(pt);
@@ -392,7 +455,9 @@ export default function ImageDrawOverlay({
       return;
     }
 
-    const coalesced = e.nativeEvent.getCoalescedEvents?.() || [e.nativeEvent];
+    const rawCoalesced = e.nativeEvent.getCoalescedEvents?.();
+    const coalesced =
+      rawCoalesced && rawCoalesced.length > 0 ? rawCoalesced : [e.nativeEvent];
     const minDist = Math.max(0.8, 1.2 / (viewport.zoom || 1));
     let nextPts = cur.points;
     let changed = false;
@@ -419,11 +484,25 @@ export default function ImageDrawOverlay({
     setActiveStroke(next);
   };
 
-  const finishPointer = () => {
+  const finishPointer = (e?: React.PointerEvent<HTMLDivElement>) => {
     if (panStartRef.current) {
       panStartRef.current = null;
       setIsMiddlePanning(false);
       return;
+    }
+
+    if (e && e.pointerType === "touch") {
+      activeTouchPointersRef.current.delete(e.pointerId);
+      if (twoFingerGestureRef.current) {
+        cancelPendingPinchVp();
+        if (activeTouchPointersRef.current.size === 0) {
+          twoFingerGestureRef.current = false;
+          pinchStartRef.current = null;
+        } else {
+          pinchStartRef.current = null;
+        }
+        return;
+      }
     }
 
     if (isErasingRef.current) {
@@ -431,8 +510,7 @@ export default function ImageDrawOverlay({
       if (eraseSnapshotRef.current) {
         const snap = eraseSnapshotRef.current;
         eraseSnapshotRef.current = null;
-        setUndoStack((prev) => [...prev, snap]);
-        setRedoStack([]);
+        pushDrawUndoSnapshot(snap);
       }
       return;
     }
@@ -457,18 +535,15 @@ export default function ImageDrawOverlay({
         ? simplifyPoints(finished.points, 0.8)
         : finished.points;
 
-    const prevStrokes = strokesRef.current;
     const nextStrokes = [
-      ...prevStrokes,
+      ...strokesRef.current,
       {
         ...finished,
         points: simplified,
         ...(outline && outline.length >= 3 ? { outline } : {}),
       },
     ];
-    setUndoStack((prev) => [...prev, prevStrokes]);
-    setRedoStack([]);
-    syncStrokes(nextStrokes);
+    setDrawDraftStrokes(nextStrokes, true);
   };
 
   const renderedStrokes = activeStroke ? [...strokes, activeStroke] : strokes;
@@ -486,7 +561,7 @@ export default function ImageDrawOverlay({
         onPointerLeave={() => setCursorFlowPos(null)}
         className={cn(
           "absolute inset-0 touch-none",
-          isPanning
+          effectivePanning
             ? "pointer-events-none cursor-grab"
             : isMiddlePanning
             ? "pointer-events-auto cursor-grabbing"
@@ -510,7 +585,7 @@ export default function ImageDrawOverlay({
                 smooth: drawSession.smooth,
               })
             )}
-            {!isPanning && drawSession.tool === "eraser" && cursorFlowPos && (
+            {!effectivePanning && drawSession.tool === "eraser" && cursorFlowPos && (
               <circle
                 cx={cursorFlowPos.x}
                 cy={cursorFlowPos.y}
@@ -526,20 +601,6 @@ export default function ImageDrawOverlay({
           </g>
         </svg>
       </div>
-
-      <ImageDrawPopout
-        strokeCount={strokes.length}
-        canUndo={undoStack.length > 0}
-        canRedo={redoStack.length > 0}
-        isPanning={isPanning}
-        onTogglePan={onTogglePan}
-        onResumeDraw={onResumeDraw}
-        onUndo={handleUndo}
-        onRedo={handleRedo}
-        onClear={handleClear}
-        onCancel={stopDrawMode}
-        onDone={handleCommit}
-      />
     </div>
   );
 }

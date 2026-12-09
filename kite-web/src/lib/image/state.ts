@@ -6,7 +6,11 @@ import {
   extractTemplateInputs,
 } from "./placeholders";
 import { DrawBrushType, getBrushPreset } from "./drawBrushes";
-import { StrokeInput, normalizeStrokesToLayerBox } from "./vectorPath";
+import {
+  StrokeInput,
+  denormalizeDrawStrokes,
+  normalizeStrokesToLayerBox,
+} from "./vectorPath";
 
 export { DEFAULT_PLACEHOLDER_PHOTO };
 
@@ -37,6 +41,9 @@ export interface DrawSession {
   dashStyle: "solid" | "dashed" | "dotted";
   smooth: boolean;
   draftStrokes: StrokeInput[];
+  undoStack: StrokeInput[][];
+  redoStack: StrokeInput[][];
+  isPanning: boolean;
 }
 
 export function mergeActiveDrawIntoData(
@@ -103,6 +110,15 @@ export function mergeActiveDrawIntoData(
   };
 }
 
+export function hasUnsavedDrawChanges(drawSession: DrawSession): boolean {
+  return (
+    drawSession.active &&
+    (drawSession.targetLayerId
+      ? drawSession.undoStack.length > 0
+      : drawSession.draftStrokes.length > 0)
+  );
+}
+
 export interface ImageEditorState {
   template: ImageTemplate;
   selectedLayerId: string | null;
@@ -114,6 +130,13 @@ export interface ImageEditorState {
   hasUnsavedChanges: boolean;
   startDrawMode: (opts?: Partial<Omit<DrawSession, "active">>) => void;
   updateDrawSession: (patch: Partial<Omit<DrawSession, "active">>) => void;
+  setDrawDraftStrokes: (strokes: StrokeInput[], recordUndo?: boolean) => void;
+  pushDrawUndoSnapshot: (snapshot: StrokeInput[]) => void;
+  undoDrawStroke: () => void;
+  redoDrawStroke: () => void;
+  clearDrawStrokes: () => void;
+  setDrawPanning: (panning: boolean) => void;
+  toggleDrawPanning: () => void;
   commitDrawSession: () => void;
   stopDrawMode: () => void;
 
@@ -316,23 +339,118 @@ export const useImageEditorStore = create<ImageEditorState>((set, get) => ({
     dashStyle: "solid",
     smooth: true,
     draftStrokes: [],
+    undoStack: [],
+    redoStack: [],
+    isPanning: false,
   },
   hasUnsavedChanges: false,
   startDrawMode: (opts) =>
-    set((state) => ({
-      selectedLayerId: opts?.targetLayerId ?? null,
-      selectedLayerIds: opts?.targetLayerId ? [opts.targetLayerId] : [],
-      drawSession: {
-        ...state.drawSession,
-        tool: "draw",
-        draftStrokes: opts?.draftStrokes ?? [],
-        ...opts,
-        active: true,
-      },
-    })),
+    set((state) => {
+      let initialDraft = opts?.draftStrokes ?? [];
+      if (opts?.draftStrokes === undefined && opts?.targetLayerId) {
+        const targetLayer = state.template.data.layers.find(
+          (l) => l.id === opts.targetLayerId
+        );
+        if (targetLayer && targetLayer.type === "draw") {
+          initialDraft = denormalizeDrawStrokes(targetLayer);
+        }
+      }
+      return {
+        selectedLayerId: opts?.targetLayerId ?? null,
+        selectedLayerIds: opts?.targetLayerId ? [opts.targetLayerId] : [],
+        drawSession: {
+          ...state.drawSession,
+          tool: "draw",
+          ...opts,
+          draftStrokes: initialDraft,
+          undoStack: [],
+          redoStack: [],
+          isPanning: false,
+          active: true,
+        },
+      };
+    }),
   updateDrawSession: (patch) =>
     set((state) => ({
       drawSession: { ...state.drawSession, ...patch },
+    })),
+  setDrawDraftStrokes: (strokes, recordUndo = false) =>
+    set((state) => ({
+      drawSession: {
+        ...state.drawSession,
+        draftStrokes: strokes,
+        ...(recordUndo
+          ? {
+              undoStack: [
+                ...state.drawSession.undoStack,
+                state.drawSession.draftStrokes,
+              ],
+              redoStack: [],
+            }
+          : {}),
+      },
+    })),
+  pushDrawUndoSnapshot: (snapshot) =>
+    set((state) => ({
+      drawSession: {
+        ...state.drawSession,
+        undoStack: [...state.drawSession.undoStack, snapshot],
+        redoStack: [],
+      },
+    })),
+  undoDrawStroke: () =>
+    set((state) => {
+      const { undoStack, redoStack, draftStrokes } = state.drawSession;
+      if (undoStack.length === 0) return state;
+      const previous = undoStack[undoStack.length - 1];
+      return {
+        drawSession: {
+          ...state.drawSession,
+          draftStrokes: previous,
+          undoStack: undoStack.slice(0, -1),
+          redoStack: [...redoStack, draftStrokes],
+        },
+      };
+    }),
+  redoDrawStroke: () =>
+    set((state) => {
+      const { undoStack, redoStack, draftStrokes } = state.drawSession;
+      if (redoStack.length === 0) return state;
+      const next = redoStack[redoStack.length - 1];
+      return {
+        drawSession: {
+          ...state.drawSession,
+          draftStrokes: next,
+          undoStack: [...undoStack, draftStrokes],
+          redoStack: redoStack.slice(0, -1),
+        },
+      };
+    }),
+  clearDrawStrokes: () =>
+    set((state) => {
+      if (state.drawSession.draftStrokes.length === 0) return state;
+      return {
+        drawSession: {
+          ...state.drawSession,
+          draftStrokes: [],
+          undoStack: [
+            ...state.drawSession.undoStack,
+            state.drawSession.draftStrokes,
+          ],
+          redoStack: [],
+        },
+      };
+    }),
+  setDrawPanning: (panning) =>
+    set((state) => ({
+      drawSession: { ...state.drawSession, isPanning: panning },
+    })),
+  toggleDrawPanning: () =>
+    set((state) => ({
+      drawSession: {
+        ...state.drawSession,
+        isPanning: !state.drawSession.isPanning,
+      },
     })),
   commitDrawSession: () => {
     const state = get();
@@ -403,6 +521,9 @@ export const useImageEditorStore = create<ImageEditorState>((set, get) => ({
         active: false,
         targetLayerId: null,
         draftStrokes: [],
+        undoStack: [],
+        redoStack: [],
+        isPanning: false,
       },
     })),
   history: {

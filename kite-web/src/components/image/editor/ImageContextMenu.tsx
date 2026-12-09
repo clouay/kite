@@ -46,7 +46,7 @@ export default function ImageContextMenu({ children, onFitView }: Props) {
   const [targetLayerId, setTargetLayerId] = useState<string | null>(null);
   const pressedPos = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
 
-  const template = useImageEditorStore((s) => s.template);
+  const template = useImageEditorStore((s) => (open ? s.template : null));
   const selectedLayerId = useImageEditorStore((s) => s.selectedLayerId);
   const selectedLayerIds = useImageEditorStore((s) => s.selectedLayerIds);
   const setSelectedLayerId = useImageEditorStore((s) => s.setSelectedLayerId);
@@ -64,11 +64,12 @@ export default function ImageContextMenu({ children, onFitView }: Props) {
     selectedLayerIds.length > 1 &&
     (!targetLayerId || selectedLayerIds.includes(targetLayerId));
   const activeLayerId = targetLayerId || selectedLayerId;
+  const templateLayers = template?.data.layers || [];
   const activeLayerIndex = activeLayerId
-    ? template.data.layers.findIndex((l: Layer) => l.id === activeLayerId)
+    ? templateLayers.findIndex((l: Layer) => l.id === activeLayerId)
     : -1;
   const activeLayer =
-    activeLayerIndex >= 0 ? template.data.layers[activeLayerIndex] : undefined;
+    activeLayerIndex >= 0 ? templateLayers[activeLayerIndex] : undefined;
 
   const handleOpenChange = useCallback((isOpen: boolean) => {
     if (!isOpen) {
@@ -105,12 +106,15 @@ export default function ImageContextMenu({ children, onFitView }: Props) {
 
   const handleAdd = useCallback(
     (type: Layer["type"]) => {
-      const layerData = createLayerFromPreset(type, template);
+      const layerData = createLayerFromPreset(
+        type,
+        useImageEditorStore.getState().template
+      );
       if (layerData) {
         addLayer(layerData);
       }
     },
-    [template, addLayer]
+    [addLayer]
   );
 
   return (
@@ -255,10 +259,10 @@ export default function ImageContextMenu({ children, onFitView }: Props) {
             <ContextMenuItem
               disabled={
                 activeLayerIndex < 0 ||
-                activeLayerIndex >= template.data.layers.length - 1
+                activeLayerIndex >= templateLayers.length - 1
               }
               onClick={() =>
-                reorderLayer(activeLayer.id, template.data.layers.length - 1)
+                reorderLayer(activeLayer.id, templateLayers.length - 1)
               }
             >
               <BringToFrontIcon className="mr-2 h-4 w-4" />
@@ -267,7 +271,7 @@ export default function ImageContextMenu({ children, onFitView }: Props) {
             <ContextMenuItem
               disabled={
                 activeLayerIndex < 0 ||
-                activeLayerIndex >= template.data.layers.length - 1
+                activeLayerIndex >= templateLayers.length - 1
               }
               onClick={() =>
                 reorderLayer(activeLayer.id, activeLayerIndex + 1)
@@ -312,7 +316,9 @@ export default function ImageContextMenu({ children, onFitView }: Props) {
                       onClick={() =>
                         updateLayer(activeLayer.id, {
                           x: Math.round(
-                            (template.width - activeLayer.width) / 2
+                            (useImageEditorStore.getState().template.width -
+                              activeLayer.width) /
+                              2
                           ),
                         })
                       }
@@ -322,7 +328,10 @@ export default function ImageContextMenu({ children, onFitView }: Props) {
                     <ContextMenuItem
                       onClick={() =>
                         updateLayer(activeLayer.id, {
-                          x: Math.round(template.width - activeLayer.width),
+                          x: Math.round(
+                            useImageEditorStore.getState().template.width -
+                              activeLayer.width
+                          ),
                         })
                       }
                     >
@@ -338,7 +347,9 @@ export default function ImageContextMenu({ children, onFitView }: Props) {
                       onClick={() =>
                         updateLayer(activeLayer.id, {
                           y: Math.round(
-                            (template.height - activeLayer.height) / 2
+                            (useImageEditorStore.getState().template.height -
+                              activeLayer.height) /
+                              2
                           ),
                         })
                       }
@@ -348,7 +359,10 @@ export default function ImageContextMenu({ children, onFitView }: Props) {
                     <ContextMenuItem
                       onClick={() =>
                         updateLayer(activeLayer.id, {
-                          y: Math.round(template.height - activeLayer.height),
+                          y: Math.round(
+                            useImageEditorStore.getState().template.height -
+                              activeLayer.height
+                          ),
                         })
                       }
                     >
@@ -356,16 +370,13 @@ export default function ImageContextMenu({ children, onFitView }: Props) {
                     </ContextMenuItem>
                     <ContextMenuSeparator />
                     <ContextMenuItem
-                      onClick={() =>
+                      onClick={() => {
+                        const t = useImageEditorStore.getState().template;
                         updateLayer(activeLayer.id, {
-                          x: Math.round(
-                            (template.width - activeLayer.width) / 2
-                          ),
-                          y: Math.round(
-                            (template.height - activeLayer.height) / 2
-                          ),
-                        })
-                      }
+                          x: Math.round((t.width - activeLayer.width) / 2),
+                          y: Math.round((t.height - activeLayer.height) / 2),
+                        });
+                      }}
                     >
                       <span>Center on Canvas</span>
                     </ContextMenuItem>

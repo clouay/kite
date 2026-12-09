@@ -13,7 +13,20 @@ import {
   denormalizeDrawStrokes,
   normalizeStrokesToLayerBox,
 } from "./vectorPath";
-import { DrawSession, mergeActiveDrawIntoData } from "./state";
+import {
+  DrawSession,
+  hasUnsavedDrawChanges,
+  mergeActiveDrawIntoData,
+  useImageEditorStore,
+} from "./state";
+import {
+  computeTwoFingerViewport,
+  getTouchMidpointAndDistance,
+} from "./viewportGesture";
+import {
+  computeLayerDropTarget,
+  computeNewLayerDataIndex,
+} from "./layerReorder";
 import { ImageData, Layer } from "@/lib/types/image.gen";
 
 describe("draw brush outlines and normalization", () => {
@@ -168,6 +181,9 @@ describe("mergeActiveDrawIntoData", () => {
         brush_type: "pen",
       },
     ],
+    undoStack: [],
+    redoStack: [],
+    isPanning: false,
   };
 
   it("returns original data when draw session is inactive", () => {
@@ -202,5 +218,230 @@ describe("mergeActiveDrawIntoData", () => {
     const removed = mergeActiveDrawIntoData(baseData, clearedSession);
     expect(removed.layers).toHaveLength(1);
     expect(removed.layers[0].id).toBe("bg-1");
+  });
+});
+
+describe("draw session store actions", () => {
+  it("supports undo, redo, clear, pan toggle, and commitDrawSession", () => {
+    const store = useImageEditorStore.getState();
+    store.stopDrawMode();
+    store.startDrawMode({ targetLayerId: null, color: "#22c55e" });
+
+    const s1 = [
+      {
+        points: [
+          { x: 10, y: 10, p: 0.5 },
+          { x: 60, y: 40, p: 0.5 },
+        ],
+        color: "#22c55e",
+        stroke_width: 4,
+        brush_type: "pen",
+      },
+    ];
+    store.setDrawDraftStrokes(s1, true);
+    expect(useImageEditorStore.getState().drawSession.draftStrokes).toHaveLength(1);
+    expect(useImageEditorStore.getState().drawSession.undoStack).toHaveLength(1);
+
+    store.undoDrawStroke();
+    expect(useImageEditorStore.getState().drawSession.draftStrokes).toHaveLength(0);
+    expect(useImageEditorStore.getState().drawSession.redoStack).toHaveLength(1);
+
+    store.redoDrawStroke();
+    expect(useImageEditorStore.getState().drawSession.draftStrokes).toHaveLength(1);
+
+    store.toggleDrawPanning();
+    expect(useImageEditorStore.getState().drawSession.isPanning).toBe(true);
+    store.setDrawPanning(false);
+    expect(useImageEditorStore.getState().drawSession.isPanning).toBe(false);
+
+    const layersBefore =
+      useImageEditorStore.getState().template.data.layers.length;
+    store.commitDrawSession();
+    const afterState = useImageEditorStore.getState();
+    expect(afterState.drawSession.active).toBe(false);
+    expect(afterState.template.data.layers.length).toBe(layersBefore + 1);
+    expect(afterState.template.data.layers.at(-1)?.type).toBe("draw");
+
+    store.startDrawMode({ targetLayerId: null });
+    store.setDrawDraftStrokes(s1, true);
+    store.clearDrawStrokes();
+    expect(useImageEditorStore.getState().drawSession.draftStrokes).toHaveLength(0);
+    store.stopDrawMode();
+  });
+
+  it("reports unsaved draw changes only when active draw work has uncommitted edits", () => {
+    const store = useImageEditorStore.getState();
+    const s1 = [
+      {
+        points: [
+          { x: 10, y: 10, p: 0.5 },
+          { x: 20, y: 20, p: 0.5 },
+        ],
+        color: "#ffffff",
+        stroke_width: 4,
+        brush_type: "pen",
+      },
+    ];
+    const s2 = [
+      ...s1,
+      {
+        points: [
+          { x: 30, y: 30, p: 0.5 },
+          { x: 40, y: 40, p: 0.5 },
+        ],
+        color: "#ffffff",
+        stroke_width: 4,
+        brush_type: "pen",
+      },
+    ];
+
+    // Inactive draw session is never dirty
+    store.stopDrawMode();
+    expect(hasUnsavedDrawChanges(useImageEditorStore.getState().drawSession)).toBe(false);
+
+    // New drawing: clean until a stroke is added
+    store.startDrawMode({ targetLayerId: null });
+    expect(hasUnsavedDrawChanges(useImageEditorStore.getState().drawSession)).toBe(false);
+    store.setDrawDraftStrokes(s1, true);
+    expect(hasUnsavedDrawChanges(useImageEditorStore.getState().drawSession)).toBe(true);
+    store.undoDrawStroke();
+    expect(hasUnsavedDrawChanges(useImageEditorStore.getState().drawSession)).toBe(false);
+    store.stopDrawMode();
+
+    // Existing draw layer: preloaded strokes are clean until modified (drawn or cleared)
+    store.startDrawMode({ targetLayerId: "existing-draw", draftStrokes: s1 });
+    expect(hasUnsavedDrawChanges(useImageEditorStore.getState().drawSession)).toBe(false);
+    store.setDrawDraftStrokes(s2, true);
+    expect(hasUnsavedDrawChanges(useImageEditorStore.getState().drawSession)).toBe(true);
+    store.undoDrawStroke();
+    expect(hasUnsavedDrawChanges(useImageEditorStore.getState().drawSession)).toBe(false);
+
+    // Clearing all strokes on an existing draw layer counts as an edit
+    store.clearDrawStrokes();
+    expect(hasUnsavedDrawChanges(useImageEditorStore.getState().drawSession)).toBe(true);
+    store.stopDrawMode();
+    expect(hasUnsavedDrawChanges(useImageEditorStore.getState().drawSession)).toBe(false);
+  });
+});
+
+describe("two-finger pan and pinch viewport math", () => {
+  it("computes container-relative midpoint and minimum-clamped distance", () => {
+    const res = getTouchMidpointAndDistance(
+      { x: 110, y: 220 },
+      { x: 150, y: 250 },
+      { left: 10, top: 20 }
+    );
+    expect(res.midX).toBe(120);
+    expect(res.midY).toBe(215);
+    expect(res.dist).toBe(50);
+
+    const tiny = getTouchMidpointAndDistance(
+      { x: 100, y: 100 },
+      { x: 102, y: 103 },
+      { left: 0, top: 0 }
+    );
+    expect(tiny.dist).toBe(10);
+  });
+
+  it("handles pure 2-finger pan, pure pinch zoom, combined pan+zoom, and zoom clamping", () => {
+    const startVp = { x: 40, y: 60, zoom: 1 };
+
+    // Pure pan (constant distance)
+    const panned = computeTwoFingerViewport(
+      startVp,
+      { x: 100, y: 120 },
+      { x: 145, y: 95 },
+      100,
+      100
+    );
+    expect(panned.zoom).toBe(1);
+    expect(panned.x).toBeCloseTo(85);
+    expect(panned.y).toBeCloseTo(35);
+
+    // Pure pinch zoom at fixed midpoint keeps the underlying flow coordinate stationary
+    const startMid = { x: 200, y: 160 };
+    const flowBefore = {
+      x: (startMid.x - startVp.x) / startVp.zoom,
+      y: (startMid.y - startVp.y) / startVp.zoom,
+    };
+    const zoomed = computeTwoFingerViewport(startVp, startMid, startMid, 100, 200);
+    expect(zoomed.zoom).toBe(2);
+    const flowAfter = {
+      x: (startMid.x - zoomed.x) / zoomed.zoom,
+      y: (startMid.y - zoomed.y) / zoomed.zoom,
+    };
+    expect(flowAfter.x).toBeCloseTo(flowBefore.x);
+    expect(flowAfter.y).toBeCloseTo(flowBefore.y);
+
+    // Combined pan + zoom keeps the anchored flow point under the moving midpoint
+    const currMid = { x: 260, y: 200 };
+    const combined = computeTwoFingerViewport(startVp, startMid, currMid, 100, 150);
+    expect(combined.zoom).toBe(1.5);
+    expect((currMid.x - combined.x) / combined.zoom).toBeCloseTo(flowBefore.x);
+    expect((currMid.y - combined.y) / combined.zoom).toBeCloseTo(flowBefore.y);
+
+    // Clamps to minZoom and maxZoom
+    const clampedMax = computeTwoFingerViewport(startVp, startMid, startMid, 100, 1000, 0.1, 3);
+    expect(clampedMax.zoom).toBe(3);
+    const clampedMin = computeTwoFingerViewport(startVp, startMid, startMid, 100, 1, 0.1, 3);
+    expect(clampedMin.zoom).toBe(0.1);
+  });
+});
+
+describe("layer reorder hit-testing and index translation", () => {
+  // Visual list (top->bottom): [top(vis 0, data 2), mid(vis 1, data 1), bot(vis 2, data 0)]
+  const rows = [
+    { id: "top", visualIndex: 0, top: 100, height: 48 },
+    { id: "mid", visualIndex: 1, top: 152, height: 48 },
+    { id: "bot", visualIndex: 2, top: 204, height: 48 },
+  ];
+
+  it("translates visual slots to data indices and rejects no-op adjacent slots", () => {
+    expect(computeNewLayerDataIndex(0, 0, 3)).toBeNull();
+    expect(computeNewLayerDataIndex(0, 1, 3)).toBeNull();
+    // Move top visual item (vis 0, data 2) below bottom item (slot 3 -> data 0)
+    expect(computeNewLayerDataIndex(0, 3, 3)).toBe(0);
+    // Move bottom visual item (vis 2, data 0) above top item (slot 0 -> data 2)
+    expect(computeNewLayerDataIndex(2, 0, 3)).toBe(2);
+    // Move bottom visual item (vis 2, data 0) between top and mid (slot 1 -> data 1)
+    expect(computeNewLayerDataIndex(2, 1, 3)).toBe(1);
+  });
+
+  it("resolves pointer hits, gap hits, top/bottom clamping, and same-row cancellation", () => {
+    // Dragging "top" above/near itself or adjacent top of "mid" returns null
+    expect(computeLayerDropTarget(120, rows, "top", 0, 3)).toBeNull();
+    expect(computeLayerDropTarget(160, rows, "top", 0, 3)).toBeNull();
+
+    // Dragging "top" below "bot" -> bottom of vis 2, data index 0
+    expect(computeLayerDropTarget(240, rows, "top", 0, 3)).toEqual({
+      visualIndex: 2,
+      position: "bottom",
+      targetSlot: 3,
+      newTargetDataIndex: 0,
+    });
+
+    // Pointer clamped past bottom of list
+    expect(computeLayerDropTarget(500, rows, "top", 0, 3)).toEqual({
+      visualIndex: 2,
+      position: "bottom",
+      targetSlot: 3,
+      newTargetDataIndex: 0,
+    });
+
+    // Pointer clamped above first row while dragging "bot" -> top of vis 0, data index 2
+    expect(computeLayerDropTarget(20, rows, "bot", 2, 3)).toEqual({
+      visualIndex: 0,
+      position: "top",
+      targetSlot: 0,
+      newTargetDataIndex: 2,
+    });
+
+    // Dragging "bot" (vis 2) onto upper half of "mid" (vis 1) -> top of vis 1, data index 1
+    expect(computeLayerDropTarget(160, rows, "bot", 2, 3)).toEqual({
+      visualIndex: 1,
+      position: "top",
+      targetSlot: 1,
+      newTargetDataIndex: 1,
+    });
   });
 });

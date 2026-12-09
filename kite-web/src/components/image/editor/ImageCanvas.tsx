@@ -35,6 +35,10 @@ import { useIsMobile } from "@/lib/hooks/use-mobile";
 import { snapToStep, useEditorSettingsStore } from "@/lib/state/editorSettings";
 import { useImageEditorStore } from "@/lib/image/state";
 import {
+  computeTwoFingerViewport,
+  getTouchMidpointAndDistance,
+} from "@/lib/image/viewportGesture";
+import {
   CanvasInteractionMode,
   loadCanvasInteractionMode,
   saveCanvasInteractionMode,
@@ -114,7 +118,7 @@ function getCanvasClipPath(
   )}px ${Math.round(bottomInset)}px ${Math.round(leftInset)}px${roundPart})`;
 }
 
-function ArtboardNode({
+const ArtboardNode = React.memo(function ArtboardNodeImpl({
   data,
 }: {
   data: {
@@ -122,16 +126,14 @@ function ArtboardNode({
     height: number;
     borderRadius?: number;
     selected?: boolean;
-    snapGuides?: SnapGuide[];
   };
 }) {
-  const guides = data.snapGuides || [];
   const r = data.borderRadius || 0;
   return (
     <div
       data-artboard="true"
       className={cn(
-        "relative shadow-2xl overflow-hidden pointer-events-auto cursor-pointer select-none transition-all",
+        "relative shadow-2xl overflow-hidden pointer-events-auto cursor-pointer select-none transition-shadow",
         data.selected
           ? "ring-2 ring-primary ring-offset-4 ring-offset-background"
           : "ring-1 ring-border/80"
@@ -152,38 +154,20 @@ function ArtboardNode({
       }}
     >
       <div className="absolute inset-0 opacity-15 bg-[radial-gradient(#ffffff_1px,transparent_1px)] [background-size:16px_16px] pointer-events-none" />
-
-      {/* Canva Magnetic Alignment & Snap Guide Lines */}
-      {guides.map((g, i) =>
-        g.orientation === "vertical" ? (
-          <div
-            key={`v-${i}-${g.position}`}
-            className="absolute top-0 bottom-0 z-50 pointer-events-none"
-            style={{
-              left: `${g.position}px`,
-              width: "1px",
-              backgroundColor: "#ec4899",
-              boxShadow: "0 0 6px #ec4899",
-            }}
-          />
-        ) : (
-          <div
-            key={`h-${i}-${g.position}`}
-            className="absolute left-0 right-0 z-50 pointer-events-none"
-            style={{
-              top: `${g.position}px`,
-              height: "1px",
-              backgroundColor: "#ec4899",
-              boxShadow: "0 0 6px #ec4899",
-            }}
-          />
-        )
-      )}
     </div>
   );
-}
+});
 
-function LayerNode({ id, data, selected }: NodeProps) {
+const EMPTY_LAYERS: Layer[] = [];
+
+const LayerNode = React.memo(function LayerNodeImpl({
+  id,
+  data,
+  selected,
+  draggable,
+  positionAbsoluteX,
+  positionAbsoluteY,
+}: NodeProps) {
   const initialLayer = data.layer as Layer;
   const sampleData = (data.sampleData as Record<string, any>) || {};
   const beginAction = useImageEditorStore((s) => s.beginAction);
@@ -192,9 +176,9 @@ function LayerNode({ id, data, selected }: NodeProps) {
   const updateLayerTransient = useImageEditorStore(
     (s) => s.updateLayerTransient
   );
-  const layers = useImageEditorStore((s) => s.template.data?.layers);
-  const layer = (layers?.find((l: Layer) => l.id === id) ||
-    initialLayer) as Layer;
+  const layer = (useImageEditorStore((s) =>
+    s.template.data?.layers?.find((l: Layer) => l.id === id)
+  ) || initialLayer) as Layer;
   const canvasWidth = useImageEditorStore((s) => s.template.width) || 800;
   const canvasHeight = useImageEditorStore((s) => s.template.height) || 360;
   const canvasRadius = useImageEditorStore((s) => {
@@ -217,9 +201,28 @@ function LayerNode({ id, data, selected }: NodeProps) {
   const layerDef = getLayerDefinition(layer.type);
   const CanvasComponent = layerDef?.CanvasComponent;
 
+  const posX = Number.isFinite(positionAbsoluteX) ? positionAbsoluteX : layer.x;
+  const posY = Number.isFinite(positionAbsoluteY) ? positionAbsoluteY : layer.y;
+
   const canvasClipPath = useMemo(
-    () => getCanvasClipPath(layer, canvasWidth, canvasHeight, canvasRadius),
-    [layer, canvasWidth, canvasHeight, canvasRadius]
+    () =>
+      getCanvasClipPath(
+        { ...layer, x: posX, y: posY },
+        canvasWidth,
+        canvasHeight,
+        canvasRadius
+      ),
+    [
+      layer.type,
+      posX,
+      posY,
+      layer.width,
+      layer.height,
+      layer.rotation,
+      canvasWidth,
+      canvasHeight,
+      canvasRadius,
+    ]
   );
 
   const [isEditingText, setIsEditingText] = useState(false);
@@ -237,7 +240,9 @@ function LayerNode({ id, data, selected }: NodeProps) {
   const resolveColor = useCallback(
     (colorVal?: string, defaultVal = ""): string => {
       if (!colorVal) return defaultVal || "#1e1f22";
-      const context = { ...(sampleData || {}), _layers: layers || [] };
+      const currentLayers =
+        useImageEditorStore.getState().template.data?.layers || EMPTY_LAYERS;
+      const context = { ...(sampleData || {}), _layers: currentLayers };
       const interpolated = interpolateTemplate(colorVal, context);
       if (interpolated && !interpolated.startsWith("{{")) {
         return interpolated;
@@ -254,7 +259,7 @@ function LayerNode({ id, data, selected }: NodeProps) {
       }
       return "#1e1f22";
     },
-    [sampleData, layers]
+    [sampleData]
   );
 
   useEffect(() => {
@@ -371,7 +376,11 @@ function LayerNode({ id, data, selected }: NodeProps) {
       }}
       className={cn(
         "relative select-none",
-        layer.locked ? "cursor-not-allowed pointer-events-none" : "cursor-move",
+        layer.locked
+          ? "cursor-not-allowed pointer-events-none"
+          : draggable
+          ? "cursor-move"
+          : "cursor-pointer",
         selected &&
           selectedCount <= 1 &&
           "ring-2 ring-primary ring-offset-1 ring-offset-background/50 shadow-sm",
@@ -444,7 +453,7 @@ function LayerNode({ id, data, selected }: NodeProps) {
             <CanvasComponent
               layer={layer}
               sampleData={sampleData}
-              layers={layers || []}
+              layers={EMPTY_LAYERS}
               canvasRadius={canvasRadius}
               resolveColor={resolveColor}
               isEditingText={isEditingText}
@@ -458,7 +467,7 @@ function LayerNode({ id, data, selected }: NodeProps) {
       </div>
     </div>
   );
-}
+});
 
 const nodeTypes = {
   artboard: ArtboardNode,
@@ -586,7 +595,7 @@ function buildNodes(
   template: any,
   selectedLayerId: string | null,
   selectedLayerIds: string[],
-  snapGuides: SnapGuide[] = []
+  isTouchCanvas = false
 ): Node[] {
   const sampleData = template.sample_data || {};
   const selectedSet = new Set(selectedLayerIds);
@@ -612,7 +621,6 @@ function buildNodes(
       height: template.height,
       borderRadius: canvasRadius,
       selected: selectedLayerId === "canvas",
-      snapGuides,
     },
     draggable: false,
     selectable: false,
@@ -622,27 +630,34 @@ function buildNodes(
 
   const layerNodes: Node[] = template.data.layers
     .filter((l: Layer) => l.visible !== false)
-    .map((layer: Layer, index: number) => ({
-      id: layer.id,
-      type: "layer",
-      position: { x: layer.x, y: layer.y },
-      width: layer.width,
-      height: layer.height,
-      style: {
-        width: `${layer.width}px`,
-        height: `${layer.height}px`,
+    .map((layer: Layer, index: number) => {
+      const isSelected =
+        selectedSet.has(layer.id) || selectedLayerId === layer.id;
+      return {
+        id: layer.id,
+        type: "layer",
+        position: { x: layer.x, y: layer.y },
+        width: layer.width,
+        height: layer.height,
+        style: {
+          width: `${layer.width}px`,
+          height: `${layer.height}px`,
+          zIndex: index + 10,
+        },
+        selected: isSelected,
+        draggable:
+          !layer.locked &&
+          layer.type !== "background" &&
+          (!isTouchCanvas || isSelected),
+        selectable: !layer.locked,
+        deletable: true,
         zIndex: index + 10,
-      },
-      selected: selectedSet.has(layer.id) || selectedLayerId === layer.id,
-      draggable: !layer.locked && layer.type !== "background",
-      selectable: !layer.locked,
-      deletable: true,
-      zIndex: index + 10,
-      data: {
-        layer,
-        sampleData,
-      },
-    }));
+        data: {
+          layer,
+          sampleData,
+        },
+      };
+    });
 
   return [artboardNode, ...layerNodes];
 }
@@ -674,9 +689,27 @@ interface MarqueeRect {
 
 function InnerImageCanvas({ apiRef, onLayerTap }: ImageCanvasProps) {
   const { theme } = useHookedTheme();
+  const guideColor =
+    theme === "dark" ? "rgba(255, 255, 255, 0.92)" : "rgba(0, 0, 0, 0.85)";
+  const guideShadow =
+    theme === "dark"
+      ? "0 0 3px rgba(0, 0, 0, 0.65)"
+      : "0 0 3px rgba(255, 255, 255, 0.75)";
   const isMobile = useIsMobile();
-  const { fitView, screenToFlowPosition } = useReactFlow();
+  const [isCoarsePointer, setIsCoarsePointer] = useState(false);
+  const isTouchCanvas = isMobile || isCoarsePointer;
+  const { fitView, screenToFlowPosition, getViewport, setViewport } =
+    useReactFlow();
   const containerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !window.matchMedia) return;
+    const mql = window.matchMedia("(pointer: coarse)");
+    const update = () => setIsCoarsePointer(mql.matches);
+    update();
+    mql.addEventListener("change", update);
+    return () => mql.removeEventListener("change", update);
+  }, []);
 
   const undo = useImageEditorStore((s) => s.undo);
   const redo = useImageEditorStore((s) => s.redo);
@@ -705,18 +738,42 @@ function InnerImageCanvas({ apiRef, onLayerTap }: ImageCanvasProps) {
   const endAction = useImageEditorStore((s) => s.endAction);
   const template = useImageEditorStore((s) => s.template);
   const drawSessionActive = useImageEditorStore((s) => s.drawSession.active);
+  const drawPanMode = useImageEditorStore((s) => s.drawSession.isPanning);
+  const setDrawPanning = useImageEditorStore((s) => s.setDrawPanning);
+  const toggleDrawPanning = useImageEditorStore((s) => s.toggleDrawPanning);
+  const commitDrawSession = useImageEditorStore((s) => s.commitDrawSession);
 
   const settings = useEditorSettingsStore((s) => s.values);
 
   const [interactionMode, setInteractionMode] =
     useState<CanvasInteractionMode>("select");
-  const [drawPanMode, setDrawPanMode] = useState(false);
   const [spacePanning, setSpacePanning] = useState(false);
   const [marqueeRect, setMarqueeRect] = useState<MarqueeRect | null>(null);
   const didMarqueeRef = useRef(false);
   const multiDragRef = useRef<MultiDragSnapshot | null>(null);
-  const drawCommitRef = useRef<(() => void) | null>(null);
+  const isDraggingNodesRef = useRef(false);
+  const dragPendingUpdatesRef = useRef<
+    Record<string, { x: number; y: number }> | null
+  >(null);
   const [snapGuides, setSnapGuides] = useState<SnapGuide[]>([]);
+  const snapGuidesRef = useRef<SnapGuide[]>([]);
+  const groupBoxRef = useRef<HTMLDivElement>(null);
+
+  const setSnapGuidesIfChanged = useCallback((next: SnapGuide[]) => {
+    const prev = snapGuidesRef.current;
+    if (
+      prev.length === next.length &&
+      prev.every(
+        (g, i) =>
+          g.orientation === next[i].orientation &&
+          g.position === next[i].position
+      )
+    ) {
+      return;
+    }
+    snapGuidesRef.current = next;
+    setSnapGuides(next);
+  }, []);
 
   useEffect(() => {
     setInteractionMode(loadCanvasInteractionMode());
@@ -724,7 +781,6 @@ function InnerImageCanvas({ apiRef, onLayerTap }: ImageCanvasProps) {
 
   useEffect(() => {
     if (!drawSessionActive) {
-      setDrawPanMode(false);
       setSpacePanning(false);
     }
   }, [drawSessionActive]);
@@ -735,7 +791,13 @@ function InnerImageCanvas({ apiRef, onLayerTap }: ImageCanvasProps) {
   }, []);
 
   const initialNodes = useMemo(
-    () => buildNodes(template, selectedLayerId, selectedLayerIds, snapGuides),
+    () =>
+      buildNodes(
+        template,
+        selectedLayerId,
+        selectedLayerIds,
+        isTouchCanvas
+      ),
     []
   );
 
@@ -753,16 +815,34 @@ function InnerImageCanvas({ apiRef, onLayerTap }: ImageCanvasProps) {
   );
 
   useEffect(() => {
+    if (isDraggingNodesRef.current) return;
     setNodes((prevNodes) => {
       const nextNodes = buildNodes(
         template,
         selectedLayerId,
         selectedLayerIds,
-        snapGuides
+        isTouchCanvas
       );
       return nextNodes.map((n) => {
         const existing = prevNodes.find((p) => p.id === n.id);
         if (existing) {
+          if (
+            existing.position.x === n.position.x &&
+            existing.position.y === n.position.y &&
+            existing.width === n.width &&
+            existing.height === n.height &&
+            existing.selected === n.selected &&
+            existing.draggable === n.draggable &&
+            existing.zIndex === n.zIndex &&
+            existing.data?.selected === n.data?.selected &&
+            existing.data?.borderRadius === n.data?.borderRadius &&
+            existing.data?.width === n.data?.width &&
+            existing.data?.height === n.data?.height &&
+            existing.data?.layer === n.data?.layer &&
+            existing.data?.sampleData === n.data?.sampleData
+          ) {
+            return existing;
+          }
           return {
             ...existing,
             ...n,
@@ -782,7 +862,13 @@ function InnerImageCanvas({ apiRef, onLayerTap }: ImageCanvasProps) {
         };
       });
     });
-  }, [template, selectedLayerId, selectedLayerIds, snapGuides, setNodes]);
+  }, [
+    template,
+    selectedLayerId,
+    selectedLayerIds,
+    isTouchCanvas,
+    setNodes,
+  ]);
 
   useImperativeHandle(
     apiRef,
@@ -825,7 +911,13 @@ function InnerImageCanvas({ apiRef, onLayerTap }: ImageCanvasProps) {
 
   const handlePointerDownCapture = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
-      if (e.button !== 0 || drawSessionActive || isMobile || spacePanning) {
+      if (
+        e.button !== 0 ||
+        e.pointerType === "touch" ||
+        drawSessionActive ||
+        isTouchCanvas ||
+        spacePanning
+      ) {
         return;
       }
       const target = e.target as HTMLElement | null;
@@ -929,13 +1021,120 @@ function InnerImageCanvas({ apiRef, onLayerTap }: ImageCanvasProps) {
     },
     [
       drawSessionActive,
-      isMobile,
+      isTouchCanvas,
       spacePanning,
       interactionMode,
       screenToFlowPosition,
       setSelectedLayerIds,
     ]
   );
+
+  // Two-finger pan & pinch-zoom fallback when a touch starts over a selected layer (.nopan),
+  // since ReactFlow's d3-zoom ignores touches inside .nopan elements.
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || drawSessionActive) return;
+
+    let pinchStart: {
+      startMid: { x: number; y: number };
+      startDist: number;
+      startVp: { x: number; y: number; zoom: number };
+    } | null = null;
+    let rafId: number | null = null;
+    let pendingVp: { x: number; y: number; zoom: number } | null = null;
+
+    const flushViewport = () => {
+      rafId = null;
+      if (pendingVp) {
+        const vp = pendingVp;
+        pendingVp = null;
+        setViewport(vp);
+      }
+    };
+
+    const cancelPendingViewport = () => {
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      pendingVp = null;
+    };
+
+    const isInNoPanLayer = (target: EventTarget | null) => {
+      if (!(target instanceof Element)) return false;
+      if (
+        target.closest(
+          ".react-flow__controls, .react-flow__panel, [data-draw-popout='true']"
+        )
+      ) {
+        return false;
+      }
+      return Boolean(target.closest(".nopan"));
+    };
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length < 2) return;
+      const t1 = e.touches[0];
+      const t2 = e.touches[1];
+      if (!isInNoPanLayer(t1.target) && !isInNoPanLayer(t2.target)) {
+        pinchStart = null;
+        return;
+      }
+      const rect = el.getBoundingClientRect();
+      const { midX, midY, dist } = getTouchMidpointAndDistance(
+        { x: t1.clientX, y: t1.clientY },
+        { x: t2.clientX, y: t2.clientY },
+        rect
+      );
+      pinchStart = {
+        startMid: { x: midX, y: midY },
+        startDist: dist,
+        startVp: getViewport(),
+      };
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (!pinchStart || e.touches.length < 2) return;
+      e.preventDefault();
+      const t1 = e.touches[0];
+      const t2 = e.touches[1];
+      const rect = el.getBoundingClientRect();
+      const { midX, midY, dist } = getTouchMidpointAndDistance(
+        { x: t1.clientX, y: t1.clientY },
+        { x: t2.clientX, y: t2.clientY },
+        rect
+      );
+      pendingVp = computeTwoFingerViewport(
+        pinchStart.startVp,
+        pinchStart.startMid,
+        { x: midX, y: midY },
+        pinchStart.startDist,
+        dist
+      );
+      if (rafId === null) {
+        rafId = requestAnimationFrame(flushViewport);
+      }
+    };
+
+    const onTouchEnd = (e: TouchEvent) => {
+      if (e.touches.length < 2) {
+        pinchStart = null;
+        cancelPendingViewport();
+      }
+    };
+
+    el.addEventListener("touchstart", onTouchStart, { passive: true });
+    el.addEventListener("touchmove", onTouchMove, { passive: false });
+    el.addEventListener("touchend", onTouchEnd);
+    el.addEventListener("touchcancel", onTouchEnd);
+    return () => {
+      cancelPendingViewport();
+      el.removeEventListener("touchstart", onTouchStart);
+      el.removeEventListener("touchmove", onTouchMove);
+      el.removeEventListener("touchend", onTouchEnd);
+      el.removeEventListener("touchcancel", onTouchEnd);
+    };
+  }, [drawSessionActive, getViewport, setViewport]);
 
   const handleNodeClick = useCallback(
     (e: React.MouseEvent, node: Node) => {
@@ -962,6 +1161,8 @@ function InnerImageCanvas({ apiRef, onLayerTap }: ImageCanvasProps) {
   const handleNodeDragStart = useCallback(
     (_e: any, node: Node) => {
       if (node.id === "artboard") return;
+      isDraggingNodesRef.current = true;
+      dragPendingUpdatesRef.current = null;
       beginAction();
 
       const state = useImageEditorStore.getState();
@@ -1012,11 +1213,12 @@ function InnerImageCanvas({ apiRef, onLayerTap }: ImageCanvasProps) {
     [beginAction]
   );
 
-  // Magnetic Alignment & Snap Detection during Drag
+  // Magnetic Alignment & Snap Detection during Drag (kept in local ReactFlow/refs — no per-pixel Zustand writes)
   const handleNodeDrag = useCallback(
     (_e: any, node: Node) => {
       if (node.id === "artboard") return;
 
+      const currentTemplate = useImageEditorStore.getState().template;
       const multi = multiDragRef.current;
       const useSmartGuides = settings.imageSnapMode === "smart";
       const useGridSnap = settings.imageSnapMode === "grid";
@@ -1031,9 +1233,9 @@ function InnerImageCanvas({ apiRef, onLayerTap }: ImageCanvasProps) {
             width: multi.bounds.width,
             height: multi.bounds.height,
           },
-          templateWidth: template.width,
-          templateHeight: template.height,
-          layers: template.data.layers,
+          templateWidth: currentTemplate.width,
+          templateHeight: currentTemplate.height,
+          layers: currentTemplate.data.layers,
           excludedIds: multi.selectedSet,
           smartGuides: useSmartGuides,
           snapDistance: settings.guideSnapDistance,
@@ -1042,15 +1244,21 @@ function InnerImageCanvas({ apiRef, onLayerTap }: ImageCanvasProps) {
         });
         const dx = rawDx + snap.adjustX;
         const dy = rawDy + snap.adjustY;
-        const updates: Record<string, Partial<Layer>> = {};
+        const updates: Record<string, { x: number; y: number }> = {};
         for (const [id, orig] of multi.initialPositions) {
           updates[id] = {
             x: Math.round(orig.x + dx),
             y: Math.round(orig.y + dy),
           };
         }
-        setSnapGuides(snap.guides);
-        updateLayersTransient(updates);
+        dragPendingUpdatesRef.current = updates;
+        setSnapGuidesIfChanged(snap.guides);
+        setNodes((prev) =>
+          prev.map((p) => (updates[p.id] ? { ...p, position: updates[p.id] } : p))
+        );
+        if (groupBoxRef.current) {
+          groupBoxRef.current.style.transform = `translate(${multi.bounds.x + dx}px, ${multi.bounds.y + dy}px)`;
+        }
         return;
       }
 
@@ -1058,9 +1266,9 @@ function InnerImageCanvas({ apiRef, onLayerTap }: ImageCanvasProps) {
       const h = node.height || 50;
       const snap = computeSnapAdjustment({
         box: { x: node.position.x, y: node.position.y, width: w, height: h },
-        templateWidth: template.width,
-        templateHeight: template.height,
-        layers: template.data.layers,
+        templateWidth: currentTemplate.width,
+        templateHeight: currentTemplate.height,
+        layers: currentTemplate.data.layers,
         excludedIds: new Set([node.id]),
         smartGuides: useSmartGuides,
         snapDistance: settings.guideSnapDistance,
@@ -1068,18 +1276,25 @@ function InnerImageCanvas({ apiRef, onLayerTap }: ImageCanvasProps) {
         gridSnapSize: settings.snapDistance,
       });
 
-      setSnapGuides(snap.guides);
-      updateLayerTransient(node.id, {
-        x: Math.round(node.position.x + snap.adjustX),
-        y: Math.round(node.position.y + snap.adjustY),
-      });
+      const snappedX = Math.round(node.position.x + snap.adjustX);
+      const snappedY = Math.round(node.position.y + snap.adjustY);
+      dragPendingUpdatesRef.current = {
+        [node.id]: { x: snappedX, y: snappedY },
+      };
+      setSnapGuidesIfChanged(snap.guides);
+      if (snap.adjustX !== 0 || snap.adjustY !== 0) {
+        setNodes((prev) =>
+          prev.map((p) =>
+            p.id === node.id
+              ? { ...p, position: { x: snappedX, y: snappedY } }
+              : p
+          )
+        );
+      }
     },
     [
-      template.width,
-      template.height,
-      template.data.layers,
-      updateLayerTransient,
-      updateLayersTransient,
+      setSnapGuidesIfChanged,
+      setNodes,
       settings.imageSnapMode,
       settings.guideSnapDistance,
       settings.snapDistance,
@@ -1089,22 +1304,41 @@ function InnerImageCanvas({ apiRef, onLayerTap }: ImageCanvasProps) {
   const handleNodeDragStop = useCallback(
     (_e: any, node: Node) => {
       if (node.id === "artboard") return;
-      setSnapGuides([]);
+      isDraggingNodesRef.current = false;
+      setSnapGuidesIfChanged([]);
+      const pending = dragPendingUpdatesRef.current;
+      dragPendingUpdatesRef.current = null;
+
       if (multiDragRef.current) {
         multiDragRef.current = null;
+        if (pending) {
+          updateLayersTransient(pending);
+        }
         endAction();
         return;
       }
+
+      const finalPos = pending?.[node.id] ?? {
+        x: Math.round(node.position.x),
+        y: Math.round(node.position.y),
+      };
       const currentLayer = useImageEditorStore
         .getState()
         .template.data.layers.find((l: Layer) => l.id === node.id);
-      updateLayerTransient(node.id, {
-        x: currentLayer ? currentLayer.x : Math.round(node.position.x),
-        y: currentLayer ? currentLayer.y : Math.round(node.position.y),
-      });
+      if (
+        currentLayer &&
+        (finalPos.x !== currentLayer.x || finalPos.y !== currentLayer.y)
+      ) {
+        updateLayerTransient(node.id, finalPos);
+      }
       endAction();
     },
-    [updateLayerTransient, endAction]
+    [
+      setSnapGuidesIfChanged,
+      updateLayerTransient,
+      updateLayersTransient,
+      endAction,
+    ]
   );
 
   const handleNodesDelete = useCallback(
@@ -1179,8 +1413,8 @@ function InnerImageCanvas({ apiRef, onLayerTap }: ImageCanvasProps) {
         if (lower === "v") {
           if (drawSessionActive) {
             e.preventDefault();
-            setDrawPanMode(false);
-            drawCommitRef.current?.();
+            setDrawPanning(false);
+            commitDrawSession();
           }
           selectInteractionMode("select");
           return;
@@ -1188,7 +1422,7 @@ function InnerImageCanvas({ apiRef, onLayerTap }: ImageCanvasProps) {
         if (lower === "h") {
           if (drawSessionActive) {
             e.preventDefault();
-            setDrawPanMode((prev) => !prev);
+            toggleDrawPanning();
             return;
           }
           selectInteractionMode("pan");
@@ -1346,13 +1580,16 @@ function InnerImageCanvas({ apiRef, onLayerTap }: ImageCanvasProps) {
     selectAllLayers,
     commitNudge,
     selectInteractionMode,
+    setDrawPanning,
+    toggleDrawPanning,
+    commitDrawSession,
   ]);
 
   const effectivePanOnDrag: boolean | number[] = drawSessionActive
     ? spacePanning || drawPanMode
       ? true
       : [1]
-    : isMobile || interactionMode === "pan" || spacePanning
+    : isTouchCanvas || interactionMode === "pan" || spacePanning
     ? true
     : [1];
 
@@ -1405,9 +1642,51 @@ function InnerImageCanvas({ apiRef, onLayerTap }: ImageCanvasProps) {
           className="!bg-background flex-auto w-full h-full"
           proOptions={{ hideAttribution: true }}
         >
+          {snapGuides.length > 0 && (
+            <ViewportPortal>
+              <div
+                className="pointer-events-none overflow-hidden"
+                style={{
+                  position: "absolute",
+                  left: 0,
+                  top: 0,
+                  width: `${template.width}px`,
+                  height: `${template.height}px`,
+                  zIndex: 9998,
+                }}
+              >
+                {snapGuides.map((g, i) =>
+                  g.orientation === "vertical" ? (
+                    <div
+                      key={`v-${i}-${g.position}`}
+                      className="absolute top-0 bottom-0 pointer-events-none"
+                      style={{
+                        left: `${g.position}px`,
+                        width: "1px",
+                        backgroundColor: guideColor,
+                        boxShadow: guideShadow,
+                      }}
+                    />
+                  ) : (
+                    <div
+                      key={`h-${i}-${g.position}`}
+                      className="absolute left-0 right-0 pointer-events-none"
+                      style={{
+                        top: `${g.position}px`,
+                        height: "1px",
+                        backgroundColor: guideColor,
+                        boxShadow: guideShadow,
+                      }}
+                    />
+                  )
+                )}
+              </div>
+            </ViewportPortal>
+          )}
           {groupSelectionBounds && (
             <ViewportPortal>
               <div
+                ref={groupBoxRef}
                 className="pointer-events-none border-2 border-dashed border-primary bg-primary/5 rounded-[2px]"
                 style={{
                   position: "absolute",
@@ -1419,12 +1698,9 @@ function InnerImageCanvas({ apiRef, onLayerTap }: ImageCanvasProps) {
               />
             </ViewportPortal>
           )}
-          <ImageDrawOverlay
-            isPanning={spacePanning || drawPanMode}
-            onTogglePan={() => setDrawPanMode((prev) => !prev)}
-            onResumeDraw={() => setDrawPanMode(false)}
-            commitRef={drawCommitRef}
-          />
+          {drawSessionActive && (
+            <ImageDrawOverlay isPanning={spacePanning || drawPanMode} />
+          )}
           <Controls
             data-onboarding="canvas-controls"
             showInteractive={false}
@@ -1435,8 +1711,8 @@ function InnerImageCanvas({ apiRef, onLayerTap }: ImageCanvasProps) {
               aria-pressed={isSelectButtonActive}
               onClick={() => {
                 if (drawSessionActive) {
-                  setDrawPanMode(false);
-                  drawCommitRef.current?.();
+                  setDrawPanning(false);
+                  commitDrawSession();
                 }
                 selectInteractionMode("select");
               }}
@@ -1453,7 +1729,7 @@ function InnerImageCanvas({ apiRef, onLayerTap }: ImageCanvasProps) {
               aria-pressed={isHandButtonActive}
               onClick={() => {
                 if (drawSessionActive) {
-                  setDrawPanMode((prev) => !prev);
+                  toggleDrawPanning();
                   return;
                 }
                 selectInteractionMode("pan");

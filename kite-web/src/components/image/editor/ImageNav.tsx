@@ -43,8 +43,10 @@ export default function ImageNav({
   onOpenOnboarding,
 }: Props) {
   const appId = useAppId();
-  const template = useImageEditorStore((s) => s.template);
-  const drawSession = useImageEditorStore((s) => s.drawSession);
+  const templateName = useImageEditorStore((s) => s.template.name);
+  const templateWidth = useImageEditorStore((s) => s.template.width);
+  const templateHeight = useImageEditorStore((s) => s.template.height);
+  const templateFormat = useImageEditorStore((s) => s.template.format);
   const renderPreviewMutation = useImageTemplateRenderPreviewMutation(appId);
 
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -81,6 +83,7 @@ export default function ImageNav({
     // A failed re-render shouldn't keep showing the last image.
     setPreviewDataUrl(null);
     try {
+      const { template, drawSession } = useImageEditorStore.getState();
       const renderData = mergeActiveDrawIntoData(template.data, drawSession);
       const res = await renderPreviewMutation.mutateAsync({
         width: template.width,
@@ -108,15 +111,15 @@ export default function ImageNav({
     const a = document.createElement("a");
     a.href = previewDataUrl;
     const ext =
-      template.format === "jpeg" || template.format === "jpg" ? "jpg" : "png";
-    a.download = `${(template.name || "template")
+      templateFormat === "jpeg" || templateFormat === "jpg" ? "jpg" : "png";
+    a.download = `${(templateName || "template")
       .toLowerCase()
       .replace(/\s+/g, "-")}.${ext}`;
     a.click();
   };
 
-  const ratio = template.height > 0 ? template.width / template.height : 16 / 9;
-  const normalizedFormat = normalizeImageFormat(template.format).toUpperCase();
+  const ratio = templateHeight > 0 ? templateWidth / templateHeight : 16 / 9;
+  const normalizedFormat = normalizeImageFormat(templateFormat).toUpperCase();
   const previewSizeLabel = useMemo(() => {
     if (!previewDataUrl) return null;
     const commaIdx = previewDataUrl.indexOf(",");
@@ -185,7 +188,7 @@ export default function ImageNav({
 
           <div className="hidden lg:flex items-center gap-2 pl-2 border-l border-border/60 min-w-0">
             <span className="text-sm font-medium text-foreground/80 truncate max-w-[180px]">
-              {template.name || "Untitled"}
+              {templateName || "Untitled"}
             </span>
           </div>
         </div>
@@ -224,7 +227,7 @@ export default function ImageNav({
               )}
             </DialogTitle>
             <DialogDescription>
-              Rendered image ({template.width} × {template.height}px) using
+              Rendered image ({templateWidth} × {templateHeight}px) using
               sample data.
             </DialogDescription>
           </DialogHeader>
@@ -235,8 +238,8 @@ export default function ImageNav({
                 aria-busy="true"
                 className="relative flex items-center justify-center rounded-md bg-muted/20 border border-border/50 overflow-hidden max-w-full max-h-[55vh] animate-pulse motion-reduce:animate-none"
                 style={{
-                  aspectRatio: `${template.width} / ${template.height}`,
-                  width: `min(100%, calc(55vh * ${ratio}), ${template.width}px)`,
+                  aspectRatio: `${templateWidth} / ${templateHeight}`,
+                  width: `min(100%, calc(55vh * ${ratio}), ${templateWidth}px)`,
                 }}
               >
                 <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-background/80 backdrop-blur-sm border border-border/60 text-xs sm:text-sm text-foreground/80">

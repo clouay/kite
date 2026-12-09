@@ -16,6 +16,7 @@ import {
   SettingsTab,
   TemplatesTab,
 } from "./ImageMenu";
+import ImageDrawPopout from "./ImageDrawPopout";
 
 function DrawerHeaderRow({
   title,
@@ -224,6 +225,28 @@ export function ImageSettingsDrawer({
             )}
           </div>
         )}
+      </DrawerContent>
+    </Drawer>
+  );
+}
+
+export function ImageDrawToolsDrawer({
+  open,
+  onOpenChange,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  return (
+    <Drawer open={open} onOpenChange={onOpenChange}>
+      <DrawerContent className={DRAWER_CONTENT_CLASS}>
+        <DrawerHeaderRow
+          title="Draw Tools"
+          description="Choose brush, color, stroke weight, and drawing options."
+        />
+        <div className="flex-1 min-h-0 overflow-hidden">
+          <ImageDrawPopout variant="drawer" />
+        </div>
       </DrawerContent>
     </Drawer>
   );

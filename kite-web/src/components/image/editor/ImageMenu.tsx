@@ -5,6 +5,7 @@ import React, {
   useRef,
   useState,
 } from "react";
+import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils";
 import env from "@/lib/env/client";
 import {
@@ -96,8 +97,14 @@ import {
   DEFAULT_PLACEHOLDER_PHOTO,
   extractPlaceholdersFromLayers,
 } from "@/lib/image/state";
+import {
+  computeLayerDropTarget,
+  computeNewLayerDataIndex,
+  LayerRowRect,
+} from "@/lib/image/layerReorder";
 import { Layer } from "@/lib/types/image.gen";
 import { TEMPLATE_PRESETS } from "@/lib/image/presets";
+import ImageDrawPopout from "./ImageDrawPopout";
 import { toast } from "sonner";
 import {
   ADD_LAYER_SECTIONS,
@@ -147,6 +154,12 @@ export default function ImageMenu({
   const commitDrawSession = useImageEditorStore((s) => s.commitDrawSession);
   const selectedLayerIds = useImageEditorStore((s) => s.selectedLayerIds);
 
+  const effectiveRailTab: ImageMenuTab | "draw" = drawActive
+    ? "draw"
+    : selectedLayerId === "canvas"
+    ? "settings"
+    : tab;
+
   const wrappedSetTab = useCallback(
     (newTab: ImageMenuTab) => {
       commitDrawSession();
@@ -165,21 +178,21 @@ export default function ImageMenu({
             id="layers"
             icon={LayersIcon}
             title="Layers"
-            tab={tab}
+            tab={effectiveRailTab}
             setTab={wrappedSetTab}
           />
           <MenuTab
             id="add"
             icon={BoxIcon}
             title="Add Layer"
-            tab={tab}
+            tab={effectiveRailTab}
             setTab={wrappedSetTab}
           />
           <MenuTab
             id="templates"
             icon={LayoutTemplateIcon}
             title="Starter Templates"
-            tab={tab}
+            tab={effectiveRailTab}
             setTab={wrappedSetTab}
           />
           <Tooltip>
@@ -188,7 +201,7 @@ export default function ImageMenu({
                 data-onboarding="tab-draw"
                 className={cn(
                   "p-3 cursor-pointer",
-                  drawActive
+                  effectiveRailTab === "draw"
                     ? "text-foreground bg-background/50 border-l-[3px] border-primary"
                     : "text-muted-foreground hover:text-foreground hover:bg-background/20"
                 )}
@@ -217,61 +230,65 @@ export default function ImageMenu({
             id="settings"
             icon={SlidersHorizontalIcon}
             title="Canvas Settings"
-            tab={tab}
+            tab={effectiveRailTab}
             setTab={wrappedSetTab}
           />
         </div>
       </div>
 
-      {/* Drawer Panel - collapses while Draw mode popout is open on canvas */}
-      {!drawActive && (
-        <ColorPanelProvider selectedLayerId={selectedLayerId} tab={tab}>
-          <div className="flex-none relative w-96 h-full min-h-0 overflow-hidden bg-muted/30">
-            {tab === "layers" && (
-              <LayersTab
-                onSelectLayer={onSelectLayer}
-                onSwitchToAdd={() => setTab("add")}
-                onSwitchToSettings={() => setTab("settings")}
-              />
-            )}
-            {tab === "add" && <AddLayerTab onSelectLayer={onSelectLayer} />}
-            {tab === "templates" && <TemplatesTab />}
-            {tab === "settings" && (
-              <SettingsTab
-                forceAdvancedOpen={forceAdvancedOpen}
-                onOpenOnboarding={onOpenOnboarding}
-              />
-            )}
-
-            {/* Properties Overlays - Exact same w-96 as FlowNodeEditor */}
-            {selectedLayerIds.length > 1 ? (
-              <MultiSelectionProperties
-                ids={selectedLayerIds}
-                onClose={() => onSelectLayer(null)}
-              />
-            ) : (
-              selectedLayerId &&
-              !(selectedLayerId === "canvas" && tab === "settings") &&
-              (selectedLayerId === "canvas" ? (
-                <CanvasProperties
-                  onClose={() => onSelectLayer(null)}
+      {/* Docked Sidebar Panel - stays open in Draw mode so canvas never jumps */}
+      <ColorPanelProvider selectedLayerId={selectedLayerId} tab={tab}>
+        <div className="flex-none relative w-96 h-full min-h-0 overflow-hidden bg-muted/30">
+          {drawActive ? (
+            <ImageDrawPopout variant="sidebar" />
+          ) : (
+            <>
+              {tab === "layers" && (
+                <LayersTab
+                  onSelectLayer={onSelectLayer}
+                  onSwitchToAdd={() => setTab("add")}
+                  onSwitchToSettings={() => setTab("settings")}
+                />
+              )}
+              {tab === "add" && <AddLayerTab onSelectLayer={onSelectLayer} />}
+              {tab === "templates" && <TemplatesTab />}
+              {tab === "settings" && (
+                <SettingsTab
                   forceAdvancedOpen={forceAdvancedOpen}
                   onOpenOnboarding={onOpenOnboarding}
                 />
-              ) : (
-                <LayerProperties
-                  layerId={selectedLayerId}
-                  onClose={() => onSelectLayer(null)}
-                  forceAdvancedOpen={forceAdvancedOpen}
-                />
-              ))
-            )}
+              )}
 
-            {/* Color Panel Dock: bottom drawer inside the rail */}
-            <ColorPanelDock />
-          </div>
-        </ColorPanelProvider>
-      )}
+              {/* Properties Overlays - Exact same w-96 as FlowNodeEditor */}
+              {selectedLayerIds.length > 1 ? (
+                <MultiSelectionProperties
+                  ids={selectedLayerIds}
+                  onClose={() => onSelectLayer(null)}
+                />
+              ) : (
+                selectedLayerId &&
+                !(selectedLayerId === "canvas" && tab === "settings") &&
+                (selectedLayerId === "canvas" ? (
+                  <CanvasProperties
+                    onClose={() => onSelectLayer(null)}
+                    forceAdvancedOpen={forceAdvancedOpen}
+                    onOpenOnboarding={onOpenOnboarding}
+                  />
+                ) : (
+                  <LayerProperties
+                    layerId={selectedLayerId}
+                    onClose={() => onSelectLayer(null)}
+                    forceAdvancedOpen={forceAdvancedOpen}
+                  />
+                ))
+              )}
+
+              {/* Color Panel Dock: bottom drawer inside the rail */}
+              <ColorPanelDock />
+            </>
+          )}
+        </div>
+      </ColorPanelProvider>
     </div>
   );
 }
@@ -286,7 +303,7 @@ function MenuTab({
   id: ImageMenuTab;
   icon: LucideIcon;
   title: string;
-  tab: ImageMenuTab;
+  tab: ImageMenuTab | "draw";
   setTab: (tab: ImageMenuTab) => void;
 }) {
   return (
@@ -344,15 +361,38 @@ export function LayersTab({
     0;
 
   const scrollAreaRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const [search, setSearch] = useState("");
   const [draggedId, setDraggedId] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<{
     visualIndex: number;
     position: "top" | "bottom";
   } | null>(null);
+  const [touchDrag, setTouchDrag] = useState<{
+    layerId: string;
+    left: number;
+    width: number;
+    height: number;
+    clientY: number;
+  } | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [renameText, setRenameText] = useState("");
   const renameInputRef = useRef<HTMLInputElement>(null);
+
+  const holdTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const autoScrollRafRef = useRef<number | null>(null);
+  const touchPendingRef = useRef(false);
+  const touchActiveRef = useRef(false);
+  const suppressClickRef = useRef(false);
+  const suppressClickTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null
+  );
+  const lastClientYRef = useRef(0);
+  const pendingDropRef = useRef<{
+    draggedId: string;
+    newTargetDataIndex: number;
+  } | null>(null);
+  const touchCleanupRef = useRef<(() => void) | null>(null);
 
   const startRename = (layer: Layer) => {
     setEditingId(layer.id);
@@ -381,6 +421,228 @@ export function LayersTab({
     () => [...template.data.layers].reverse(),
     [template.data.layers]
   );
+  const layersRef = useRef(layers);
+  layersRef.current = layers;
+
+  useEffect(() => {
+    return () => {
+      touchCleanupRef.current?.();
+      if (suppressClickTimerRef.current) {
+        clearTimeout(suppressClickTimerRef.current);
+      }
+    };
+  }, []);
+
+  const updateTouchDropTarget = useCallback(
+    (clientY: number, activeLayerId: string) => {
+      const container = listRef.current;
+      if (!container) return;
+      const els = container.querySelectorAll<HTMLElement>("[data-layer-row-id]");
+      const rowRects: LayerRowRect[] = [];
+      els.forEach((el) => {
+        const id = el.dataset.layerRowId;
+        const visIdx = Number(el.dataset.layerRowIndex);
+        if (!id || Number.isNaN(visIdx)) return;
+        const rect = el.getBoundingClientRect();
+        rowRects.push({
+          id,
+          visualIndex: visIdx,
+          top: rect.top,
+          height: rect.height,
+        });
+      });
+
+      const currentLayers = layersRef.current;
+      const fromVisIdx = currentLayers.findIndex((l) => l.id === activeLayerId);
+      const res = computeLayerDropTarget(
+        clientY,
+        rowRects,
+        activeLayerId,
+        fromVisIdx,
+        currentLayers.length
+      );
+      if (res) {
+        setDropTarget({ visualIndex: res.visualIndex, position: res.position });
+        pendingDropRef.current = {
+          draggedId: activeLayerId,
+          newTargetDataIndex: res.newTargetDataIndex,
+        };
+      } else {
+        setDropTarget(null);
+        pendingDropRef.current = null;
+      }
+    },
+    []
+  );
+
+  const handleRowTouchStart = useCallback(
+    (
+      e: React.TouchEvent<HTMLDivElement>,
+      layer: Layer,
+      isDraggable: boolean
+    ) => {
+      if (!isDraggable || e.touches.length !== 1) return;
+      const targetEl = e.target as HTMLElement | null;
+      if (targetEl?.closest("button, input, textarea, [role='menuitem']")) {
+        return;
+      }
+
+      touchCleanupRef.current?.();
+
+      const touch = e.touches[0];
+      const startX = touch.clientX;
+      const startY = touch.clientY;
+      const rowRect = e.currentTarget.getBoundingClientRect();
+
+      lastClientYRef.current = startY;
+      touchPendingRef.current = true;
+      touchActiveRef.current = false;
+      pendingDropRef.current = null;
+
+      const stopAutoScroll = () => {
+        if (autoScrollRafRef.current !== null) {
+          cancelAnimationFrame(autoScrollRafRef.current);
+          autoScrollRafRef.current = null;
+        }
+      };
+
+      const startAutoScroll = () => {
+        const tick = () => {
+          if (!touchActiveRef.current) {
+            autoScrollRafRef.current = null;
+            return;
+          }
+          const viewport =
+            scrollAreaRef.current?.querySelector<HTMLElement>(
+              "[data-radix-scroll-area-viewport]"
+            );
+          if (viewport) {
+            const rect = viewport.getBoundingClientRect();
+            const y = lastClientYRef.current;
+            const threshold = 55;
+            let delta = 0;
+            if (y < rect.top + threshold) {
+              const intensity = Math.max(
+                0.1,
+                Math.min(1, (rect.top + threshold - y) / threshold)
+              );
+              delta = -Math.round(14 * intensity);
+            } else if (y > rect.bottom - threshold) {
+              const intensity = Math.max(
+                0.1,
+                Math.min(1, (y - (rect.bottom - threshold)) / threshold)
+              );
+              delta = Math.round(14 * intensity);
+            }
+            if (delta !== 0) {
+              const prevScroll = viewport.scrollTop;
+              viewport.scrollTop += delta;
+              if (viewport.scrollTop !== prevScroll) {
+                updateTouchDropTarget(lastClientYRef.current, layer.id);
+              }
+            }
+          }
+          autoScrollRafRef.current = requestAnimationFrame(tick);
+        };
+        autoScrollRafRef.current = requestAnimationFrame(tick);
+      };
+
+      const cleanup = () => {
+        if (holdTimerRef.current) {
+          clearTimeout(holdTimerRef.current);
+          holdTimerRef.current = null;
+        }
+        stopAutoScroll();
+        touchPendingRef.current = false;
+        touchActiveRef.current = false;
+        window.removeEventListener("touchmove", onTouchMove);
+        window.removeEventListener("touchend", onTouchEnd);
+        window.removeEventListener("touchcancel", onTouchEnd);
+        touchCleanupRef.current = null;
+      };
+
+      const onTouchMove = (ev: TouchEvent) => {
+        if (ev.touches.length !== 1) {
+          if (!touchActiveRef.current) {
+            cleanup();
+          }
+          return;
+        }
+        const t = ev.touches[0];
+        lastClientYRef.current = t.clientY;
+        if (!touchActiveRef.current) {
+          if (Math.hypot(t.clientX - startX, t.clientY - startY) > 8) {
+            cleanup();
+          }
+          return;
+        }
+        ev.preventDefault();
+        ev.stopPropagation();
+        setTouchDrag((prev) =>
+          prev ? { ...prev, clientY: t.clientY } : prev
+        );
+        updateTouchDropTarget(t.clientY, layer.id);
+      };
+
+      const onTouchEnd = (ev: TouchEvent) => {
+        const wasActive = touchActiveRef.current;
+        const drop = pendingDropRef.current;
+        cleanup();
+        if (wasActive) {
+          if (ev.type === "touchend" && drop) {
+            reorderLayer(drop.draggedId, drop.newTargetDataIndex);
+          }
+          setDraggedId(null);
+          setDropTarget(null);
+          setTouchDrag(null);
+          pendingDropRef.current = null;
+          if (suppressClickTimerRef.current) {
+            clearTimeout(suppressClickTimerRef.current);
+          }
+          suppressClickTimerRef.current = setTimeout(() => {
+            suppressClickRef.current = false;
+          }, 350);
+        }
+      };
+
+      holdTimerRef.current = setTimeout(() => {
+        holdTimerRef.current = null;
+        touchPendingRef.current = false;
+        touchActiveRef.current = true;
+        suppressClickRef.current = true;
+        if (
+          typeof navigator !== "undefined" &&
+          typeof navigator.vibrate === "function"
+        ) {
+          try {
+            navigator.vibrate(12);
+          } catch {
+            // Ignore haptic vibration failures on restricted devices.
+          }
+        }
+        setDraggedId(layer.id);
+        setTouchDrag({
+          layerId: layer.id,
+          left: rowRect.left,
+          width: rowRect.width,
+          height: rowRect.height,
+          clientY: lastClientYRef.current,
+        });
+        updateTouchDropTarget(lastClientYRef.current, layer.id);
+        startAutoScroll();
+      }, 220);
+
+      window.addEventListener("touchmove", onTouchMove, { passive: false });
+      window.addEventListener("touchend", onTouchEnd);
+      window.addEventListener("touchcancel", onTouchEnd);
+      touchCleanupRef.current = cleanup;
+    },
+    [reorderLayer, updateTouchDropTarget]
+  );
+
+  const touchDraggedLayer = touchDrag
+    ? layers.find((l) => l.id === touchDrag.layerId) || null
+    : null;
 
   // Auto-scroll while dragging when approaching top or bottom of the scroll container
   const handleContainerDragOver = (e: React.DragEvent) => {
@@ -501,7 +763,11 @@ export function LayersTab({
         onDragOver={handleContainerDragOver}
         className="flex-1 min-h-0 mr-1"
       >
-        <div data-onboarding="layers-list" className="space-y-1 pl-3 pr-2 pb-5">
+        <div
+          ref={listRef}
+          data-onboarding="layers-list"
+          className="space-y-1 pl-3 pr-2 pb-5"
+        >
           {filteredLayers.length === 0 && (
             <div className="text-center py-8 text-sm text-muted-foreground">
               No layers match &quot;{search}&quot;
@@ -533,7 +799,16 @@ export function LayersTab({
             return (
               <div
                 key={layer.id}
+                data-layer-row-id={layer.id}
+                data-layer-row-index={reverseIdx}
+                data-vaul-no-drag={isDraggable ? "" : undefined}
                 draggable={isDraggable}
+                onTouchStart={(e) => handleRowTouchStart(e, layer, isDraggable)}
+                onContextMenu={(e) => {
+                  if (touchPendingRef.current || touchActiveRef.current) {
+                    e.preventDefault();
+                  }
+                }}
                 onDragStart={(e) => {
                   if (!isDraggable) {
                     e.preventDefault();
@@ -589,14 +864,12 @@ export function LayersTab({
                   const targetSlot =
                     position === "top" ? reverseIdx : reverseIdx + 1;
 
-                  if (isSlotValid(targetSlot, fromVisIdx)) {
-                    const totalRemaining = template.data.layers.length - 1;
-                    const effectiveSlot =
-                      targetSlot > fromVisIdx ? targetSlot - 1 : targetSlot;
-                    const newTargetDataIndex = Math.max(
-                      0,
-                      Math.min(totalRemaining, totalRemaining - effectiveSlot)
-                    );
+                  const newTargetDataIndex = computeNewLayerDataIndex(
+                    fromVisIdx,
+                    targetSlot,
+                    template.data.layers.length
+                  );
+                  if (newTargetDataIndex !== null) {
                     reorderLayer(draggedId, newTargetDataIndex);
                   }
                   setDraggedId(null);
@@ -607,6 +880,10 @@ export function LayersTab({
                   setDropTarget(null);
                 }}
                 onClick={(e) => {
+                  if (suppressClickRef.current) {
+                    suppressClickRef.current = false;
+                    return;
+                  }
                   if (e.shiftKey && lastAnchorIdRef.current) {
                     selectLayerRange(lastAnchorIdRef.current, layer.id);
                   } else if (e.ctrlKey || e.metaKey) {
@@ -620,8 +897,10 @@ export function LayersTab({
                 className={cn(
                   "group relative flex items-center justify-between p-2 rounded-md select-none transition-colors",
                   isDraggable
-                    ? "cursor-pointer active:cursor-grabbing"
+                    ? "cursor-pointer active:cursor-grabbing [-webkit-touch-callout:none]"
                     : "cursor-default",
+                  touchDrag?.layerId === layer.id &&
+                    "opacity-40 ring-1 ring-primary/50",
                   isSelected
                     ? "bg-accent text-foreground ring-1 ring-primary/40 shadow-sm"
                     : "hover:bg-muted/70 text-foreground",
@@ -845,6 +1124,51 @@ export function LayersTab({
           </div>
         </div>
       </ScrollArea>
+
+      {typeof document !== "undefined" &&
+        touchDrag &&
+        touchDraggedLayer &&
+        (() => {
+          const { icon: GhostIcon, color: ghostColor } = getLayerVisual(
+            touchDraggedLayer.type,
+            touchDraggedLayer.shape_type
+          );
+          const ghostSubtitle = getLayerSubtitle(touchDraggedLayer);
+          return createPortal(
+            <div
+              className="pointer-events-none bg-popover/95 backdrop-blur-md ring-2 ring-primary shadow-xl rounded-md px-2 flex items-center justify-between select-none scale-[1.02]"
+              style={{
+                position: "fixed",
+                top: touchDrag.clientY - touchDrag.height / 2,
+                left: touchDrag.left,
+                width: touchDrag.width,
+                height: touchDrag.height,
+                zIndex: 100,
+              }}
+            >
+              <div className="flex items-center space-x-3 min-w-0 flex-1 mr-2">
+                <div
+                  className="rounded-md w-8 h-8 flex justify-center items-center flex-none shadow-sm"
+                  style={{ backgroundColor: ghostColor }}
+                >
+                  <GhostIcon className="h-4 w-4 text-white" />
+                </div>
+                <div className="overflow-hidden flex-1 min-w-0">
+                  <div className="font-medium text-foreground leading-5 truncate text-sm">
+                    {touchDraggedLayer.name}
+                  </div>
+                  {ghostSubtitle && (
+                    <div className="text-xs text-muted-foreground truncate">
+                      {ghostSubtitle}
+                    </div>
+                  )}
+                </div>
+              </div>
+              <GripVerticalIcon className="h-4 w-4 text-primary flex-none" />
+            </div>,
+            document.body
+          );
+        })()}
     </div>
   );
 }

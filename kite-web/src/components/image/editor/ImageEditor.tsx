@@ -3,8 +3,10 @@ import ImageNav from "./ImageNav";
 import ImageMenu, { ImageMenuTab } from "./ImageMenu";
 import ImageCanvas, { ImageCanvasApi } from "./ImageCanvas";
 import ImageMobileBottomBar from "./ImageMobileBottomBar";
+import ImageMobileDrawBar from "./ImageMobileDrawBar";
 import {
   ImageAddLayerDrawer,
+  ImageDrawToolsDrawer,
   ImageLayersDrawer,
   ImagePropertiesDrawer,
   ImageSettingsDrawer,
@@ -12,6 +14,7 @@ import {
 } from "./ImageMobileDrawers";
 import { saveImageEditorSkeletonHint } from "./ImageEditorSkeleton";
 import {
+  hasUnsavedDrawChanges,
   normalizeImageFormat,
   useImageEditorStore,
 } from "@/lib/image/state";
@@ -32,10 +35,17 @@ export default function ImageEditor() {
   const isMobile = useIsMobile();
   const canvasRef = useRef<ImageCanvasApi>(null);
 
-  const template = useImageEditorStore((s) => s.template);
+  const templateId = useImageEditorStore((s) => s.template.id);
+  const layerCount = useImageEditorStore(
+    (s) => s.template.data?.layers?.length ?? 0
+  );
   const selectedLayerId = useImageEditorStore((s) => s.selectedLayerId);
   const setSelectedLayerId = useImageEditorStore((s) => s.setSelectedLayerId);
   const hasUnsavedChanges = useImageEditorStore((s) => s.hasUnsavedChanges);
+  const hasPendingDrawChanges = useImageEditorStore((s) =>
+    hasUnsavedDrawChanges(s.drawSession)
+  );
+  const effectiveHasUnsavedChanges = hasUnsavedChanges || hasPendingDrawChanges;
   const setHasUnsavedChanges = useImageEditorStore(
     (s) => s.setHasUnsavedChanges
   );
@@ -43,12 +53,15 @@ export default function ImageEditor() {
   const redo = useImageEditorStore((s) => s.redo);
   const canUndo = useImageEditorStore((s) => s.canUndo());
   const canRedo = useImageEditorStore((s) => s.canRedo());
+  const drawSessionActive = useImageEditorStore((s) => s.drawSession.active);
+  const startDrawMode = useImageEditorStore((s) => s.startDrawMode);
   const [unsavedDialogOpen, setUnsavedDialogOpen] = useState(false);
   const [mobilePropsOpen, setMobilePropsOpen] = useState(false);
   const [mobileLayersOpen, setMobileLayersOpen] = useState(false);
   const [mobileAddOpen, setMobileAddOpen] = useState(false);
   const [mobileTemplatesOpen, setMobileTemplatesOpen] = useState(false);
   const [mobileSettingsOpen, setMobileSettingsOpen] = useState(false);
+  const [mobileDrawToolsOpen, setMobileDrawToolsOpen] = useState(false);
   const [betaNoticeOpen, setBetaNoticeOpen] = useState(false);
   const [onboardingPickerOpen, setOnboardingPickerOpen] = useState(false);
   const [onboardingTrack, setOnboardingTrack] =
@@ -56,7 +69,7 @@ export default function ImageEditor() {
   const [menuTab, setMenuTab] = useState<ImageMenuTab>("layers");
   const [forceAdvancedOpen, setForceAdvancedOpen] = useState(false);
 
-  const updateMutation = useImageTemplateUpdateMutation(appId, template.id);
+  const updateMutation = useImageTemplateUpdateMutation(appId, templateId);
 
   useEffect(() => {
     setPhotoColorsAppId(appId);
@@ -68,6 +81,18 @@ export default function ImageEditor() {
       setBetaNoticeOpen(true);
     }
   }, []);
+
+  useEffect(() => {
+    if (drawSessionActive) {
+      setMobilePropsOpen(false);
+      setMobileLayersOpen(false);
+      setMobileAddOpen(false);
+      setMobileTemplatesOpen(false);
+      setMobileSettingsOpen(false);
+    } else {
+      setMobileDrawToolsOpen(false);
+    }
+  }, [drawSessionActive]);
 
   const openOnboarding = useCallback(() => {
     setOnboardingPickerOpen(true);
@@ -109,7 +134,7 @@ export default function ImageEditor() {
     }
   }, [updateMutation, setHasUnsavedChanges]);
 
-  const leave = useUnsavedChangesWarning(hasUnsavedChanges);
+  const leave = useUnsavedChangesWarning(effectiveHasUnsavedChanges);
 
   const doExit = useCallback(() => {
     leave({
@@ -119,12 +144,12 @@ export default function ImageEditor() {
   }, [leave, appId]);
 
   const handleExitRequest = useCallback(() => {
-    if (hasUnsavedChanges) {
+    if (effectiveHasUnsavedChanges) {
       setUnsavedDialogOpen(true);
     } else {
       doExit();
     }
-  }, [hasUnsavedChanges, doExit]);
+  }, [effectiveHasUnsavedChanges, doExit]);
 
   const handleLayerTap = useCallback(
     (id: string) => {
@@ -150,8 +175,6 @@ export default function ImageEditor() {
     canvasRef.current?.fitView();
   }, []);
 
-  const layerCount = template.data?.layers?.length ?? 0;
-
   return (
     <>
       {/* Keep toasts below the nav bar on mobile */}
@@ -165,7 +188,7 @@ export default function ImageEditor() {
       `}</style>
       <div className="flex flex-col h-[100dvh] w-full overflow-hidden bg-background">
         <ImageNav
-          hasUnsavedChanges={hasUnsavedChanges}
+          hasUnsavedChanges={effectiveHasUnsavedChanges}
           isSaving={updateMutation.isPending}
           onSave={handleSave}
           onExit={handleExitRequest}
@@ -184,11 +207,17 @@ export default function ImageEditor() {
 
           <div className="flex-auto min-h-0 relative pb-14 md:pb-0">
             <ImageCanvas apiRef={canvasRef} onLayerTap={handleLayerTap} />
+            <ImageMobileDrawBar
+              hidden={mobileDrawToolsOpen}
+              onOpenTools={() => setMobileDrawToolsOpen(true)}
+              onFitView={handleFitView}
+            />
           </div>
 
           <ImageMobileBottomBar
             selectedLayerId={selectedLayerId}
             hidden={
+              drawSessionActive ||
               mobilePropsOpen ||
               mobileLayersOpen ||
               mobileAddOpen ||
@@ -201,6 +230,9 @@ export default function ImageEditor() {
             onOpenLayers={() => setMobileLayersOpen(true)}
             onOpenCanvasSettings={() => setMobileSettingsOpen(true)}
             onOpenTemplates={() => setMobileTemplatesOpen(true)}
+            onStartDraw={() =>
+              startDrawMode({ targetLayerId: null, tool: "draw" })
+            }
             onFitView={handleFitView}
             onUndo={undo}
             onRedo={redo}
@@ -255,6 +287,11 @@ export default function ImageEditor() {
               setMobileSettingsOpen(false);
               openBetaNotice();
             }}
+          />
+
+          <ImageDrawToolsDrawer
+            open={mobileDrawToolsOpen && drawSessionActive}
+            onOpenChange={setMobileDrawToolsOpen}
           />
         </div>
 

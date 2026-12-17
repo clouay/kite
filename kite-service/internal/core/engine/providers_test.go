@@ -306,3 +306,35 @@ func TestDiscordProviderSharedPresence(t *testing.T) {
 		t.Error("shared app changed the Kite bot's status")
 	}
 }
+
+type fakeImageTemplateStore struct {
+	store.ImageTemplateStore
+	templates map[string]*model.ImageTemplate
+}
+
+func (f *fakeImageTemplateStore) ImageTemplate(ctx context.Context, appID string, id string) (*model.ImageTemplate, error) {
+	tmpl, ok := f.templates[id]
+	if !ok || tmpl.AppID != appID {
+		return nil, store.ErrNotFound
+	}
+	return tmpl, nil
+}
+
+func TestImageTemplateProviderScopedToApp(t *testing.T) {
+	templates := &fakeImageTemplateStore{
+		templates: map[string]*model.ImageTemplate{
+			"own":   {ID: "own", AppID: "app", Width: 400, Height: 200, Format: "png"},
+			"other": {ID: "other", AppID: "other_app", Width: 400, Height: 200, Format: "png"},
+		},
+	}
+	p := NewImageTemplateProvider("app", templates, nil)
+
+	own, err := p.ImageTemplate(context.Background(), "own")
+	if err != nil || own == nil {
+		t.Fatalf("own image template: got (%v, %v), want non-nil template", own, err)
+	}
+	other, err := p.ImageTemplate(context.Background(), "other")
+	if err != nil || other != nil {
+		t.Fatalf("other app image template: got (%v, %v), want (nil, nil)", other, err)
+	}
+}

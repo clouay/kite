@@ -258,6 +258,22 @@ type EventListener struct {
 	Folder          pgtype.Text
 }
 
+type ImageTemplate struct {
+	ID              string
+	AppID           string
+	Name            string
+	Description     pgtype.Text
+	CreatorUserID   pgtype.Text
+	BundleInstallID pgtype.Text
+	Width           int32
+	Height          int32
+	Format          string
+	Data            []byte
+	SampleData      []byte
+	CreatedAt       pgtype.Timestamp
+	UpdatedAt       pgtype.Timestamp
+}
+
 type ItemVersion struct {
 	ID            string
 	AppID         string

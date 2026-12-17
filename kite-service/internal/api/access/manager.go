@@ -11,6 +11,7 @@ type AccessManager struct {
 	commandStore        store.CommandStore
 	variableStore       store.VariableStore
 	messageStore        store.MessageStore
+	imageStore          store.ImageTemplateStore
 	eventListenerStore  store.EventListenerStore
 	pluginInstanceStore store.PluginInstanceStore
 	planManager         *plan.PlanManager
@@ -25,6 +26,7 @@ func NewAccessManager(
 	commandStore store.CommandStore,
 	variableStore store.VariableStore,
 	messageStore store.MessageStore,
+	imageStore store.ImageTemplateStore,
 	eventListenerStore store.EventListenerStore,
 	pluginInstanceStore store.PluginInstanceStore,
 	planManager *plan.PlanManager,
@@ -36,6 +38,7 @@ func NewAccessManager(
 		commandStore:        commandStore,
 		variableStore:       variableStore,
 		messageStore:        messageStore,
+		imageStore:          imageStore,
 		eventListenerStore:  eventListenerStore,
 		pluginInstanceStore: pluginInstanceStore,
 		planManager:         planManager,

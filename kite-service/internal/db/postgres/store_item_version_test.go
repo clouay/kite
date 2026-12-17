@@ -1,6 +1,7 @@
 package postgres
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -69,4 +70,32 @@ func TestCheckBaseVersion(t *testing.T) {
 	change.BaseVersion = "v1"
 	assert.NoError(t, checkBaseVersion("v1", change))
 	assert.ErrorIs(t, checkBaseVersion("v2", change), store.ErrOutdated)
+}
+
+func TestImageTemplateVersion(t *testing.T) {
+	row := pgmodel.ImageTemplate{
+		Name:       "Banner",
+		Width:      800,
+		Height:     400,
+		Format:     "png",
+		Data:       []byte(`{"layers":[]}`),
+		SampleData: []byte(`{}`),
+	}
+	version := imageTemplateVersion(row)
+
+	touched := row
+	touched.UpdatedAt = pgtype.Timestamp{Time: time.Now(), Valid: true}
+	assert.Equal(t, version, imageTemplateVersion(touched), "not changed by timestamp")
+
+	resized := row
+	resized.Width = 1200
+	assert.NotEqual(t, version, imageTemplateVersion(resized))
+
+	raw, err := imageTemplateVersionContent(row)
+	assert.NoError(t, err)
+	var decoded map[string]any
+	assert.NoError(t, json.Unmarshal(raw, &decoded))
+	assert.Equal(t, float64(800), decoded["width"])
+	assert.Equal(t, float64(400), decoded["height"])
+	assert.Equal(t, "png", decoded["format"])
 }

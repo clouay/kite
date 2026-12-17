@@ -53,6 +53,16 @@ func messageVersion(row pgmodel.Message) string {
 	return contentVersion([]byte(row.Name), []byte(row.Description.String), row.Data, row.FlowSources)
 }
 
+func imageTemplateVersion(row pgmodel.ImageTemplate) string {
+	return contentVersion(
+		[]byte(row.Name),
+		[]byte(row.Description.String),
+		[]byte(fmt.Sprintf("%dx%d:%s", row.Width, row.Height, row.Format)),
+		row.Data,
+		row.SampleData,
+	)
+}
+
 // checkBaseVersion fails with store.ErrOutdated if the content of the item
 // changed since the version the change was made on. The row is locked, so no
 // other change can come in between.

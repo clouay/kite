@@ -15,6 +15,10 @@ import {
   useBundleInstalls,
   useFeaturePlan,
 } from "@/lib/hooks/api";
+import {
+  ImageTemplateInput,
+  ImageVariablesInput,
+} from "./ImageTemplateNodeInputs";
 import { getFlowCredits } from "@/lib/flow/credits";
 import { describeList } from "@/lib/flow/list";
 import {
@@ -120,6 +124,9 @@ import {
   TrashIcon,
   XIcon,
   PlugIcon,
+  SparklesIcon,
+  BracesIcon,
+  TableIcon,
 } from "lucide-react";
 import Link from "next/link";
 import {
@@ -128,6 +135,7 @@ import {
   memo,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -227,7 +235,7 @@ interface Props {
   hideTitle?: boolean;
 }
 
-interface InputProps {
+export interface InputProps {
   id: string;
   type: string;
   // The setting a generic input of a block's field edits.
@@ -267,6 +275,8 @@ export const settingInputs: Record<string, any> = {
   event_filter_ignore_case: EventFilterIgnoreCaseInput,
   message_data: MessageDataInput,
   message_template_id: MessageTemplateInput,
+  image_template_id: ImageTemplateInput,
+  image_variables: ImageVariablesInput,
   message_target: MessageTargetInput,
   emoji_data: EmojiDataInput,
   poll_data: PollDataInput,
@@ -5923,7 +5933,7 @@ function BaseKeepSelect({
   );
 }
 
-function BaseInput({
+export function BaseInput({
   type,
   field,
   options,

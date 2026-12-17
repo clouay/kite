@@ -9,13 +9,14 @@ import (
 	"github.com/kitecloud/kite/kite-service/pkg/flow"
 )
 
-// ExportItems are items of an app, with the message templates and variables
-// they use.
+// ExportItems are items of an app, with the message templates, variables and
+// image templates they use.
 type ExportItems struct {
 	Commands       []*model.Command
 	EventListeners []*model.EventListener
 	Messages       []*model.Message
 	Variables      []*model.Variable
+	Images         []*model.ImageTemplate
 }
 
 // Export builds a bundle of the items as they are in the app, to share them
@@ -87,6 +88,26 @@ func Export(name string, items ExportItems, shared []string) (*Bundle, error) {
 			Name:          v.Name,
 			Scoped:        v.Scoped,
 			MaxAgeSeconds: v.MaxAgeSeconds,
+		})
+	}
+	for _, img := range items.Images {
+		data, err := json.Marshal(img.Data)
+		if err != nil {
+			return nil, err
+		}
+		sampleData, err := json.Marshal(img.SampleData)
+		if err != nil {
+			return nil, err
+		}
+		b.Images = append(b.Images, Image{
+			ID:          img.ID,
+			Name:        img.Name,
+			Description: img.Description,
+			Width:       img.Width,
+			Height:      img.Height,
+			Format:      img.Format,
+			Data:        data,
+			SampleData:  sampleData,
 		})
 	}
 

@@ -10,8 +10,8 @@ import (
 	"github.com/kitecloud/kite/kite-service/internal/store"
 )
 
-// ItemVersionHandler lists the version history of commands, event listeners
-// and messages. The stores record the versions when an item is changed.
+// ItemVersionHandler lists the version history of commands, event listeners,
+// messages, and image templates. The stores record the versions when an item is changed.
 type ItemVersionHandler struct {
 	itemVersionStore store.ItemVersionStore
 }
@@ -44,6 +44,14 @@ func (h *ItemVersionHandler) HandleMessageVersionList(c *handler.Context) (*wire
 
 func (h *ItemVersionHandler) HandleMessageVersionGet(c *handler.Context) (*wire.ItemVersionGetResponse, error) {
 	return h.get(c, c.Message.ID)
+}
+
+func (h *ItemVersionHandler) HandleImageTemplateVersionList(c *handler.Context) (*wire.ItemVersionListResponse, error) {
+	return h.list(c, c.ImageTemplate.ID)
+}
+
+func (h *ItemVersionHandler) HandleImageTemplateVersionGet(c *handler.Context) (*wire.ItemVersionGetResponse, error) {
+	return h.get(c, c.ImageTemplate.ID)
 }
 
 func (h *ItemVersionHandler) list(c *handler.Context, targetID string) (*wire.ItemVersionListResponse, error) {

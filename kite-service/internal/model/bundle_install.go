@@ -31,6 +31,7 @@ const (
 	BundleInstallItemTypeEventListener BundleInstallItemType = "event_listener"
 	BundleInstallItemTypeMessage       BundleInstallItemType = "message"
 	BundleInstallItemTypeVariable      BundleInstallItemType = "variable"
+	BundleInstallItemTypeImage         BundleInstallItemType = "image"
 )
 
 // BundleInstallItem is something an install created. Items stay listed after

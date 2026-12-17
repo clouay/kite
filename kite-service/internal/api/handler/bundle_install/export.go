@@ -52,7 +52,7 @@ func (h *BundleInstallHandler) export(c *handler.Context, req wire.BundleExportR
 	if items.Messages, err = pick(all.Messages, req.MessageIDs, func(m *model.Message) string { return m.ID }); err != nil {
 		return nil, err
 	}
-	addUsed(&items, all.Messages, all.Variables)
+	addUsed(&items, all.Messages, all.Variables, all.Images)
 
 	b, err := bundle.Export(name, items, shared)
 	if err != nil {
@@ -80,9 +80,14 @@ func (h *BundleInstallHandler) HandleBundleImport(c *handler.Context, req wire.B
 		return nil, err
 	}
 
-	// Exports from this app use its message templates and variables instead
-	// of copies, so importing doesn't pile them up.
-	ids := bundleIDs{messages: map[string]string{}, variables: map[string]string{}}
+	// Exports from this app use its message templates, variables and image
+	// templates instead of copies, so importing doesn't pile them up.
+	ids := newBundleIDs()
+	for _, img := range all.Images {
+		if _, ok := b.Image(img.ID); ok {
+			ids.images[img.ID] = img.ID
+		}
+	}
 	keys := make([]string, 0, len(req.Items))
 	for _, key := range req.Items {
 		switch {
@@ -153,10 +158,10 @@ func pick[T comparable](all []T, ids []string, id func(T) string) ([]T, error) {
 	return res, nil
 }
 
-// addUsed adds the message templates and variables the items use, also
-// through the buttons of message templates. Blocks that use ones the app
-// doesn't have anymore are cleared, they couldn't be imported.
-func addUsed(items *bundle.ExportItems, messages []*model.Message, variables []*model.Variable) {
+// addUsed adds the message templates, variables and image templates the items
+// use, also through the buttons of message templates. Blocks that use ones the
+// app doesn't have anymore are cleared, they couldn't be imported.
+func addUsed(items *bundle.ExportItems, messages []*model.Message, variables []*model.Variable, images []*model.ImageTemplate) {
 	var flows []*flow.FlowData
 	for _, cmd := range items.Commands {
 		flows = append(flows, &cmd.FlowSource)
@@ -187,6 +192,14 @@ func addUsed(items *bundle.ExportItems, messages []*model.Message, variables []*
 				} else {
 					items.Messages = append(items.Messages, messages[k])
 					addMessageFlows(messages[k])
+				}
+			}
+			if id := node.Data.ImageTemplateID; id != "" && !slices.ContainsFunc(items.Images, func(img *model.ImageTemplate) bool { return img.ID == id }) {
+				k := slices.IndexFunc(images, func(img *model.ImageTemplate) bool { return img.ID == id })
+				if k == -1 {
+					node.Data.ImageTemplateID = ""
+				} else {
+					items.Images = append(items.Images, images[k])
 				}
 			}
 			_ = node.Data.RemapVariableIDs(func(id string) (string, error) {

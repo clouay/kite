@@ -243,6 +243,7 @@ func TestStringConversions(t *testing.T) {
 		{name: "user", value: NewDiscordUser(discord.User{ID: 123}), expected: "<@123>"},
 		{name: "member", value: NewDiscordMember(discord.Member{User: discord.User{ID: 123}}), expected: "<@123>"},
 		{name: "null", value: Null, expected: ""},
+		{name: "object_with_url", value: NewObject(map[string]Thing{"url": NewString("https://example.com/a.png"), "id": NewInt(1)}), expected: "map[id:1 url:https://example.com/a.png]"},
 	}
 
 	for _, test := range tests {

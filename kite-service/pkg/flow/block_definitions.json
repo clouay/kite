@@ -2960,6 +2960,21 @@
       }
     },
     {
+      "type": "action_image_generate",
+      "title": "Generate Image",
+      "credits": 10,
+      "audit_log_reason": false,
+      "requires": [],
+      "run": {
+        "kind": "custom"
+      },
+      "fields": [],
+      "result": {
+        "thing": "",
+        "list": false
+      }
+    },
+    {
       "type": "action_log",
       "title": "Log Message",
       "credits": 1,

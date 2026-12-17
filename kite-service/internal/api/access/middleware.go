@@ -163,6 +163,24 @@ func (m *AccessManager) MessageAccess(next handler.HandlerFunc) handler.HandlerF
 	}
 }
 
+func (m *AccessManager) ImageAccess(next handler.HandlerFunc) handler.HandlerFunc {
+	return func(c *handler.Context) error {
+		imageID := c.Param("imageID")
+		appID := c.Param("appID")
+
+		tmpl, err := m.imageStore.ImageTemplate(c.Context(), appID, imageID)
+		if err != nil {
+			if errors.Is(err, store.ErrNotFound) {
+				return handler.ErrNotFound("unknown_image", "Image template not found")
+			}
+			return err
+		}
+
+		c.ImageTemplate = tmpl
+		return next(c)
+	}
+}
+
 func (m *AccessManager) EventListenerAccess(next handler.HandlerFunc) handler.HandlerFunc {
 	return func(c *handler.Context) error {
 		listenerID := c.Param("listenerID")

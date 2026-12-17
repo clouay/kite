@@ -3,7 +3,7 @@ import { toast } from "sonner";
 import { errorMessage } from "../api/client";
 import {
   getItemVersion,
-  ItemVersionTarget,
+  VersionTarget,
   useItemVersionsQuery,
 } from "../api/queries";
 import { ItemVersion } from "../types/wire.gen";
@@ -33,7 +33,7 @@ export function useVersionHistory({
   hasUnsavedChanges,
   apply,
 }: {
-  target: ItemVersionTarget;
+  target: VersionTarget;
   hasUnsavedChanges: boolean;
   apply: (content: Record<string, any>) => void;
 }): VersionHistory {

@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -15,6 +17,7 @@ import (
 	"github.com/kitecloud/kite/kite-service/internal/model"
 	"github.com/kitecloud/kite/kite-service/internal/store"
 	"github.com/kitecloud/kite/kite-service/pkg/flow"
+	"github.com/kitecloud/kite/kite-service/pkg/image"
 	"github.com/kitecloud/kite/kite-service/pkg/message"
 	"github.com/kitecloud/kite/kite-service/pkg/thing"
 	"gopkg.in/guregu/null.v4"
@@ -824,5 +827,77 @@ func TestFlowTestSeed(t *testing.T) {
 	test.Seed = 43
 	if content3, _ := sent(runTest(t, test)); content3 == content1 {
 		t.Errorf("another seed picked the same: %q", content3)
+	}
+}
+
+type fakeTestImageTemplateStore struct {
+	store.ImageTemplateStore
+	templates map[string]*model.ImageTemplate
+}
+
+func (f *fakeTestImageTemplateStore) ImageTemplate(ctx context.Context, appID, id string) (*model.ImageTemplate, error) {
+	tmpl, ok := f.templates[id]
+	if !ok || tmpl.AppID != appID {
+		return nil, store.ErrNotFound
+	}
+	return tmpl, nil
+}
+
+func TestRunActionImageGenerateBlocksExternalFetch(t *testing.T) {
+	hits := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	env := engine.Env{
+		HttpClient: srv.Client(),
+		ImageTemplateStore: &fakeTestImageTemplateStore{
+			templates: map[string]*model.ImageTemplate{
+				"tpl_1": {
+					ID:     "tpl_1",
+					AppID:  "app",
+					Width:  120,
+					Height: 60,
+					Format: "png",
+					Data: image.ImageData{
+						Layers: []image.Layer{
+							{
+								ID:      "avatar",
+								Type:    image.LayerTypeImage,
+								Visible: true,
+								X:       0, Y: 0, Width: 60, Height: 60,
+								ImageURL: srv.URL + "/avatar.png",
+							},
+						},
+					},
+				},
+			},
+		},
+	}
+
+	r := NewRunner(env, testRunSessions{session: testRunState(t)})
+	res, err := r.Run(context.Background(), "app", Test{
+		Kind:   KindCommand,
+		UserID: testRunUser.String(),
+		Flow: testFlow(t, `{
+			"nodes": [
+				{"id": "entry", "type": "entry_command", "data": {"name": "card", "description": "Card"}},
+				{"id": "gen", "type": "action_image_generate", "data": {"image_template_id": "tpl_1"}}
+			],
+			"edges": [
+				{"id": "1", "source": "entry", "target": "gen"}
+			]
+		}`),
+	})
+	if err != nil {
+		t.Fatalf("runner error: %v", err)
+	}
+	if len(res.Executions) != 1 || res.Executions[0].Error != "" {
+		t.Fatalf("unexpected execution failure: %+v", res.Executions)
+	}
+	if hits != 0 {
+		t.Fatalf("expected test run image render to block external HTTP fetches, got %d requests", hits)
 	}
 }

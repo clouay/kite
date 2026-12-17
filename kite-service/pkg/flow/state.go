@@ -2,14 +2,25 @@ package flow
 
 import (
 	"encoding/json"
+	"fmt"
 	"slices"
 
 	"github.com/kitecloud/kite/kite-service/pkg/thing"
 )
 
+const (
+	maxFlowAttachments          = 10
+	maxFlowAttachmentTotalBytes = 25 * 1024 * 1024
+)
+
 type FlowContextState struct {
 	NodeStates  map[string]*FlowContextNodeState `json:"node_states"`
 	Temporaries map[string]thing.Thing           `json:"temporaries"`
+	// Attachments are files blocks made, like generated images. They aren't
+	// saved with resume points, a Wait or a button would otherwise store
+	// megabytes of images in the database, so they're only sent by messages
+	// of the same execution.
+	Attachments map[string][]byte `json:"-"`
 
 	// Triggers holds the interactions or events of earlier executions, oldest
 	// first. It's only set in resumed executions.
@@ -33,6 +44,7 @@ func NewFlowContextState() *FlowContextState {
 	return &FlowContextState{
 		NodeStates:  make(map[string]*FlowContextNodeState),
 		Temporaries: make(map[string]thing.Thing),
+		Attachments: make(map[string][]byte),
 	}
 }
 
@@ -108,6 +120,7 @@ func (s *FlowContextState) Copy() FlowContextState {
 	copy := *s
 	copy.NodeStates = make(map[string]*FlowContextNodeState, len(s.NodeStates))
 	copy.Temporaries = make(map[string]thing.Thing, len(s.Temporaries))
+	copy.Attachments = make(map[string][]byte, len(s.Attachments))
 
 	for k, v := range s.NodeStates {
 		if !v.IsEmpty() {
@@ -121,7 +134,47 @@ func (s *FlowContextState) Copy() FlowContextState {
 		}
 	}
 
+	for k, v := range s.Attachments {
+		copy.Attachments[k] = v
+	}
+
 	return copy
+}
+
+func (s *FlowContextState) StoreAttachment(filename string, data []byte) {
+	if s.Attachments == nil {
+		s.Attachments = make(map[string][]byte)
+	}
+	s.Attachments[filename] = data
+}
+
+func (s *FlowContextState) StoreAttachmentChecked(filename string, data []byte) error {
+	if s.Attachments == nil {
+		s.Attachments = make(map[string][]byte)
+	}
+	if _, exists := s.Attachments[filename]; !exists && len(s.Attachments) >= maxFlowAttachments {
+		return fmt.Errorf("a flow can create at most %d generated attachments per run", maxFlowAttachments)
+	}
+	total := len(data)
+	for name, existing := range s.Attachments {
+		if name == filename {
+			continue
+		}
+		total += len(existing)
+	}
+	if total > maxFlowAttachmentTotalBytes {
+		return fmt.Errorf("generated attachments exceed the %d MB per-run limit", maxFlowAttachmentTotalBytes/1024/1024)
+	}
+	s.Attachments[filename] = data
+	return nil
+}
+
+func (s *FlowContextState) GetAttachment(filename string) ([]byte, bool) {
+	if s.Attachments == nil {
+		return nil, false
+	}
+	data, ok := s.Attachments[filename]
+	return data, ok
 }
 
 // recordTrigger stores the trigger of the current execution before the state is

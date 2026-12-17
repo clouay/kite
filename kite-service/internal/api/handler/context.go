@@ -38,6 +38,7 @@ type Context struct {
 	Command         *model.Command
 	Variable        *model.Variable
 	Message         *model.Message
+	ImageTemplate   *model.ImageTemplate
 	EventListener   *model.EventListener
 	PluginInstance  *model.PluginInstance
 }

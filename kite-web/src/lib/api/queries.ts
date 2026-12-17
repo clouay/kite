@@ -62,6 +62,8 @@ import {
   ItemVersionListResponse,
   StatsGetResponse,
   APITokenListResponse,
+  ImageTemplateListResponse,
+  ImageTemplateGetResponse,
 } from "../types/wire.gen";
 
 export function useUserQuery(userId = "@me") {
@@ -443,23 +445,29 @@ export interface ItemVersionTarget {
   id: string;
 }
 
+export interface ImageVersionTarget {
+  appId: string;
+  type: "image_template";
+  id: string;
+}
+
+export type VersionTarget = ItemVersionTarget | ImageVersionTarget;
+
 export const itemVersionPathSegments = {
   command: "commands",
   event_listener: "event-listeners",
   message: "messages",
+  image_template: "images",
 };
 
-function itemVersionsPath(target: ItemVersionTarget) {
+function itemVersionsPath(target: VersionTarget) {
   return `/v1/apps/${target.appId}/${itemVersionPathSegments[target.type]}/${
     target.id
   }/versions`;
 }
 
 // Under the key of the item, so saving it refreshes the versions too.
-export function useItemVersionsQuery(
-  target: ItemVersionTarget,
-  enabled: boolean
-) {
+export function useItemVersionsQuery(target: VersionTarget, enabled: boolean) {
   return useQuery({
     queryKey: [
       "apps",
@@ -476,7 +484,7 @@ export function useItemVersionsQuery(
   });
 }
 
-export function getItemVersion(target: ItemVersionTarget, versionId: string) {
+export function getItemVersion(target: VersionTarget, versionId: string) {
   return apiRequest<ItemVersionGetResponse>(
     `${itemVersionsPath(target)}/${versionId}`
   );
@@ -800,5 +808,25 @@ export function usePluginInstanceQuery(appId: string, pluginId: string) {
         `/v1/apps/${appId}/plugins/${pluginId}`
       ),
     enabled: !!appId && !!pluginId,
+  });
+}
+
+export function useImageTemplatesQuery(appId: string) {
+  return useQuery({
+    queryKey: ["apps", appId, "images"],
+    queryFn: () =>
+      apiRequest<ImageTemplateListResponse>(`/v1/apps/${appId}/images`),
+    enabled: !!appId,
+  });
+}
+
+export function useImageTemplateQuery(appId: string, imageId: string) {
+  return useQuery({
+    queryKey: ["apps", appId, "images", imageId],
+    queryFn: () =>
+      apiRequest<ImageTemplateGetResponse>(
+        `/v1/apps/${appId}/images/${imageId}`
+      ),
+    enabled: !!appId && !!imageId,
   });
 }

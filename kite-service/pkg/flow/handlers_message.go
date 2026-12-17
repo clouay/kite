@@ -34,7 +34,9 @@ func executeActionMessageCreate(n *CompiledFlowNode, ctx *FlowContext) error {
 	if err != nil {
 		return err
 	}
+	files := ctx.FilesForMessage(&data)
 	messageData := data.ToSendMessageData(opts)
+	messageData.Files = append(messageData.Files, files...)
 
 	channelTarget, err := ctx.EvalTemplate(n.Data.ChannelTarget)
 	if err != nil {
@@ -125,11 +127,15 @@ func executeActionPersonaMessageCreate(n *CompiledFlowNode, ctx *FlowContext) er
 		}
 	}
 
+	files := ctx.FilesForMessage(&data)
+	sendData := data.ToSendMessageData(opts)
+	sendData.Files = append(sendData.Files, files...)
+
 	msg, err := ctx.Discord.CreatePersonaMessage(
 		ctx,
 		discord.ChannelID(channelTarget.Snowflake()),
 		persona,
-		data.ToSendMessageData(opts),
+		sendData,
 	)
 	if err != nil {
 		return err
@@ -181,7 +187,9 @@ func executeActionMessageEdit(n *CompiledFlowNode, ctx *FlowContext) error {
 	if err != nil {
 		return err
 	}
+	files := ctx.FilesForMessage(&data)
 	editData := data.ToEditMessageData(opts)
+	editData.Files = append(editData.Files, files...)
 
 	msg, err := ctx.Discord.EditMessage(
 		ctx,
@@ -227,7 +235,9 @@ func executeActionPrivateMessageCreate(n *CompiledFlowNode, ctx *FlowContext) er
 	if err != nil {
 		return err
 	}
+	files := ctx.FilesForMessage(&data)
 	messageData := data.ToSendMessageData(opts)
+	messageData.Files = append(messageData.Files, files...)
 
 	userTarget, err := ctx.EvalTemplate(n.Data.UserTarget)
 	if err != nil {

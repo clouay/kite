@@ -16,6 +16,7 @@ import (
 	"github.com/diamondburned/arikawa/v3/discord"
 	"github.com/diamondburned/arikawa/v3/utils/httputil"
 	"github.com/kitecloud/kite/kite-service/pkg/flow"
+	"github.com/kitecloud/kite/kite-service/pkg/image"
 	"github.com/kitecloud/kite/kite-service/pkg/message"
 	"github.com/kitecloud/kite/kite-service/pkg/provider"
 	"github.com/kitecloud/kite/kite-service/pkg/thing"
@@ -40,6 +41,7 @@ func (s *testSession) testProviders(run *flow.TestRun) flow.FlowProviders {
 		AI:              testAIProvider{},
 		Decision:        testDecisionProvider{run: run},
 		MessageTemplate: &testMessageTemplateProvider{real: real.MessageTemplate, s: s},
+		ImageTemplate:   &testImageTemplateProvider{real: real.ImageTemplate},
 		Variable:        &testVariableProvider{real: real.Variable, s: s, run: run},
 		Cooldown:        s.cooldowns,
 		ResumePoint:     &testResumePointProvider{s: s},
@@ -447,6 +449,17 @@ func (p *testMessageTemplateProvider) MessageTemplate(ctx context.Context, id st
 func (p *testMessageTemplateProvider) LinkMessageTemplateInstance(ctx context.Context, instance provider.MessageTemplateInstance) error {
 	p.s.linkTemplate(instance.MessageID, instance.MessageTemplateID)
 	return nil
+}
+
+type testImageTemplateProvider struct {
+	real provider.ImageTemplateProvider
+}
+
+func (p *testImageTemplateProvider) ImageTemplate(ctx context.Context, id string) (*image.ImageTemplateData, error) {
+	if p.real == nil {
+		return nil, nil
+	}
+	return p.real.ImageTemplate(ctx, id)
 }
 
 // testVariableProvider reads the app's variables, but keeps changes to them

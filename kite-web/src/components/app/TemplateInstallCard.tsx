@@ -477,6 +477,11 @@ export function TemplateItemRows({
           {variable.name} stored variable
         </ItemRow>
       ))}
+      {shown(template.images).map((image) => (
+        <ItemRow key={image.key} exists={installedKeys.has(image.key)}>
+          {image.name} image template
+        </ItemRow>
+      ))}
     </>
   );
 }

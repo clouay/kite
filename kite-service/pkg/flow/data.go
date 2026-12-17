@@ -287,6 +287,7 @@ const (
 	FlowNodeTypeActionServerLeave           FlowNodeType = "action_server_leave"
 	FlowNodeTypeActionServerProfileEdit     FlowNodeType = "action_server_profile_edit"
 	FlowNodeTypeActionPersonaMessageCreate  FlowNodeType = "action_persona_message_create"
+	FlowNodeTypeActionImageGenerate         FlowNodeType = "action_image_generate"
 
 	FlowNodeTypeControlConditionCompare     FlowNodeType = "control_condition_compare"
 	FlowNodeTypeControlConditionItemCompare FlowNodeType = "control_condition_item_compare"
@@ -403,6 +404,10 @@ type FlowNodeData struct {
 
 	// Guild Get, and the guild of member, channel, role and voice blocks
 	GuildTarget string `json:"guild_target,omitempty"`
+
+	// Image Generate
+	ImageTemplateID string `json:"image_template_id,omitempty"`
+	ImageVariables  string `json:"image_variables,omitempty"`
 
 	// Message & Response Create, Edit, Delete
 	MessageTarget     string               `json:"message_target,omitempty"`

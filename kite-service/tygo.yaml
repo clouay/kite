@@ -16,6 +16,7 @@ packages:
       flow.FlowData: "FlowData"
       flow.HTTPRequestData: "HTTPRequestData"
       flow.TestNote: "TestNote"
+      image.ImageData: "ImageData"
       message.MessageData: "MessageData"
       plugin.ConfigValues: "PluginConfigValues"
       plugin.Metadata: "PluginMetadata"
@@ -26,6 +27,7 @@ packages:
       - "base.go"
     frontmatter: |
       import { FlowData, HTTPRequestData, TestNote } from './flow.gen';
+      import { ImageData } from './image.gen';
       import { MessageData } from './message.gen';
       import { ConfigValues as PluginConfigValues, Metadata as PluginMetadata, Config as PluginConfig, Command as PluginCommand, Event as PluginEvent } from './plugin.gen';
       interface Empty {}
@@ -61,6 +63,7 @@ packages:
       - "handlers_entry.go"
       - "handlers_guild.go"
       - "handlers_http.go"
+      - "handlers_image.go"
       - "http_test_request.go"
       - "handlers_member.go"
       - "handlers_message.go"
@@ -116,3 +119,29 @@ packages:
     exclude_files:
       - "context.go"
       - "registry.go"
+  - path: "github.com/kitecloud/kite/kite-service/pkg/image"
+    output_path: "../kite-web/src/lib/types/image.gen.ts"
+    type_mappings:
+      null.String: "null | string"
+      null.Bool: "null | boolean"
+      null.Float: "null | number"
+      null.Int: "null | number"
+      uuid.UUID: "string /* uuid */"
+      uuid.NullUUID: "null | string /* uuid */"
+      time.Time: "string /* RFC3339 */"
+      null.Time: "null | string /* RFC3339 */"
+      json.RawMessage: "Record<string, any> | null"
+      manifest.Manifest: "Manifest"
+      Base64: "string"
+    exclude_files:
+      - "assets.go"
+      - "color.go"
+      - "draw.go"
+      - "effects.go"
+      - "fallback_face.go"
+      - "fetch.go"
+      - "fonts.go"
+      - "interpolate.go"
+      - "layers.go"
+      - "render.go"
+      - "text.go"

@@ -43,7 +43,8 @@ DELETE FROM bundle_installs b WHERE b.id = $1
     AND NOT EXISTS (SELECT 1 FROM commands WHERE bundle_install_id = b.id)
     AND NOT EXISTS (SELECT 1 FROM event_listeners WHERE bundle_install_id = b.id)
     AND NOT EXISTS (SELECT 1 FROM messages WHERE bundle_install_id = b.id)
-    AND NOT EXISTS (SELECT 1 FROM variables WHERE bundle_install_id = b.id);
+    AND NOT EXISTS (SELECT 1 FROM variables WHERE bundle_install_id = b.id)
+    AND NOT EXISTS (SELECT 1 FROM image_templates WHERE bundle_install_id = b.id);
 
 -- name: GetInstalledCommandsByApp :many
 SELECT * FROM commands WHERE app_id = $1 AND bundle_install_id IS NOT NULL;
@@ -56,3 +57,6 @@ SELECT * FROM messages WHERE app_id = $1 AND bundle_install_id IS NOT NULL;
 
 -- name: GetInstalledVariablesByApp :many
 SELECT * FROM variables WHERE app_id = $1 AND bundle_install_id IS NOT NULL;
+
+-- name: GetInstalledImageTemplatesByApp :many
+SELECT * FROM image_templates WHERE app_id = $1 AND bundle_install_id IS NOT NULL;

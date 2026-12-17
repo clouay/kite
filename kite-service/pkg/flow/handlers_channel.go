@@ -262,10 +262,14 @@ func executeActionForumPostCreate(n *CompiledFlowNode, ctx *FlowContext) error {
 		return err
 	}
 
+	files := ctx.FilesForMessage(&data)
+	msgData := data.ToSendMessageData(opts)
+	msgData.Files = append(msgData.Files, files...)
+
 	thread, err := ctx.Discord.StartThreadInForum(ctx, channelID, api.StartForumThreadData{
 		Name:           name.String(),
 		AppliedTags:    tags,
-		Message:        data.ToSendMessageData(opts),
+		Message:        msgData,
 		AuditLogReason: auditLogReason,
 	})
 	if err != nil {

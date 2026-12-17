@@ -120,9 +120,10 @@ func (h *BundleInstallHandler) HandleBundleRestore(c *handler.Context, req wire.
 	if err != nil {
 		return nil, err
 	}
-	// Blocks use the message templates and variables the app still has.
+	// Blocks use the message templates, variables and image templates the app
+	// still has.
 	has := map[string]bool{}
-	ids := bundleIDs{messages: map[string]string{}, variables: map[string]string{}}
+	ids := newBundleIDs()
 	for _, cmd := range all.Commands {
 		has[cmd.ID] = true
 	}
@@ -139,6 +140,12 @@ func (h *BundleInstallHandler) HandleBundleRestore(c *handler.Context, req wire.
 		has[v.ID] = true
 		if hasVariable(content, v.ID) {
 			ids.variables[v.ID] = v.ID
+		}
+	}
+	for _, img := range all.Images {
+		has[img.ID] = true
+		if _, ok := content.Image(img.ID); ok {
+			ids.images[img.ID] = img.ID
 		}
 	}
 	for _, key := range req.Items {
@@ -163,9 +170,9 @@ func (h *BundleInstallHandler) setBundleContent(c *handler.Context, b *model.Bun
 	content.ID = b.ID
 	content.Version = b.Version
 
-	count := len(content.Commands) + len(content.EventListeners) + len(content.Messages) + len(content.Variables)
+	count := len(content.Commands) + len(content.EventListeners) + len(content.Messages) + len(content.Variables) + len(content.Images)
 	if count > maxBundleItems {
-		return handler.ErrBadRequest("too_many_items", fmt.Sprintf("a template can have at most %d items, with the message templates and variables they use it would have %d", maxBundleItems, count))
+		return handler.ErrBadRequest("too_many_items", fmt.Sprintf("a template can have at most %d items, with the message templates, image templates, and variables they use it would have %d", maxBundleItems, count))
 	}
 
 	raw, err := json.Marshal(content)

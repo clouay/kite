@@ -282,6 +282,14 @@ export function TemplateDetails({
                 ))}
               </div>
             </PreviewItemsProvider>
+            {template.images.length > 0 && (
+              <p className="text-sm text-muted-foreground mt-3">
+                Also adds the image{" "}
+                {template.images.length === 1 ? "template" : "templates"}{" "}
+                {template.images.map((i) => i.name).join(", ")}, which you can
+                change in Image Templates.
+              </p>
+            )}
             <TemplateCreditUsage template={template} />
           </section>
 

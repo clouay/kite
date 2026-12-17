@@ -60,6 +60,7 @@ func TestCatalogMarksUserPickedSettings(t *testing.T) {
 		assert.Truef(t, catalog[nodeType].Properties["variable_id"].UserPicked, "%s.variable_id", nodeType)
 	}
 	assert.True(t, catalog["action_message_create"].Properties["message_template_id"].UserPicked)
+	assert.True(t, catalog["action_image_generate"].Properties["image_template_id"].UserPicked)
 }
 
 // The editor must not store settings the service doesn't read.

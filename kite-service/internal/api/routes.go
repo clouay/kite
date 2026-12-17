@@ -23,6 +23,7 @@ import (
 	eventlistener "github.com/kitecloud/kite/kite-service/internal/api/handler/event_listener"
 	flowaihandler "github.com/kitecloud/kite/kite-service/internal/api/handler/flowai"
 	"github.com/kitecloud/kite/kite-service/internal/api/handler/flowtest"
+	imagehandler "github.com/kitecloud/kite/kite-service/internal/api/handler/image"
 	"github.com/kitecloud/kite/kite-service/internal/api/handler/integration"
 	"github.com/kitecloud/kite/kite-service/internal/api/handler/itemversion"
 	"github.com/kitecloud/kite/kite-service/internal/api/handler/logs"
@@ -85,6 +86,7 @@ func (s *APIServer) RegisterRoutes(
 	itemVersionStore store.ItemVersionStore,
 	apiTokenStore store.APITokenStore,
 	oauthCodeStore store.OAuthCodeStore,
+	imageStore store.ImageTemplateStore,
 	notifier *notify.Notifier,
 ) {
 	sessionManager := session.NewSessionManager(session.SessionManagerConfig{
@@ -96,6 +98,7 @@ func (s *APIServer) RegisterRoutes(
 		commandStore,
 		variableStore,
 		messageStore,
+		imageStore,
 		eventListenerStore,
 		pluginInstanceStore,
 		planManager,
@@ -361,7 +364,7 @@ func (s *APIServer) RegisterRoutes(
 	usageGroup.Get("/by-day", handler.Typed(usageHandler.HandleUsageByDayList))
 	usageGroup.Get("/by-type", handler.Typed(usageHandler.HandleUsageByTypeList))
 
-	// Version routes are under the command, event listener and message routes.
+	// Version routes are under the command, event listener, message, and image template routes.
 	itemVersionHandler := itemversion.NewItemVersionHandler(itemVersionStore)
 
 	// Command routes
@@ -485,6 +488,20 @@ func (s *APIServer) RegisterRoutes(
 		appStateManager,
 	)
 
+	imageHandler := imagehandler.NewImageHandler(imageStore, s.config.HTTPClient)
+	imagesGroup := appGroup.Group("/images").AllowAPIToken()
+	imagesGroup.Get("/", handler.Typed(imageHandler.HandleImageTemplateList))
+	imagesGroup.Post("/", handler.TypedWithBody(imageHandler.HandleImageTemplateCreate))
+	imagesGroup.DenyAPIToken().Post("/extract-colors", handler.TypedWithBody(imageHandler.HandleImageExtractColors), handler.RateLimitByUser(30, time.Minute))
+	imagesGroup.DenyAPIToken().Post("/render-preview", handler.TypedWithBody(imageHandler.HandleImageTemplateRenderPreview), handler.RateLimitByUser(30, time.Minute))
+
+	imageGroup := imagesGroup.Group("/{imageID}", accessManager.ImageAccess)
+	imageGroup.Get("/", handler.Typed(imageHandler.HandleImageTemplateGet))
+	imageGroup.Patch("/", handler.TypedWithBody(imageHandler.HandleImageTemplateUpdate))
+	imageGroup.Delete("/", handler.Typed(imageHandler.HandleImageTemplateDelete))
+	imageGroup.Get("/versions", handler.Typed(itemVersionHandler.HandleImageTemplateVersionList))
+	imageGroup.Get("/versions/{versionID}", handler.Typed(itemVersionHandler.HandleImageTemplateVersionGet))
+
 	messagesGroup := appGroup.Group("/messages").AllowAPIToken()
 	messagesGroup.Get("/", handler.Typed(messageHandler.HandleMessageList))
 	// Posting the messages of templates stays allowed for apps on the Kite bot.
@@ -528,11 +545,13 @@ func (s *APIServer) RegisterRoutes(
 		eventListenerStore,
 		messageStore,
 		variableStore,
+		imageStore,
 		userStore,
 		commandsHandler,
 		eventListenerHandler,
 		messageHandler,
 		variablesHandler,
+		imageHandler,
 		s.config.UserLimits.MaxBundlesPerUser,
 		notifier,
 		appStateManager,

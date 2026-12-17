@@ -101,6 +101,7 @@ The output of previously executed blocks is available in all subsequent blocks a
 
 ## Utility blocks
 
+- [Generate Image](./actions/action_image_generate.md) - Render an image template with data from your flow
 - [Calculate Value](./actions/action_expression_evaluate.md) - Evaluate expressions and calculations
 - [Run JavaScript](./actions/action_javascript_run.md) - Run a short piece of JavaScript and use what it returns
 - [Generate Random Value](./actions/action_random_generate.md) - Generate random numbers or pick random items from a list

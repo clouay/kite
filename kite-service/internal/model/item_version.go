@@ -16,6 +16,7 @@ const (
 	ItemVersionTargetTypeCommand       ItemVersionTargetType = "command"
 	ItemVersionTargetTypeEventListener ItemVersionTargetType = "event_listener"
 	ItemVersionTargetTypeMessage       ItemVersionTargetType = "message"
+	ItemVersionTargetTypeImageTemplate ItemVersionTargetType = "image_template"
 )
 
 // ItemVersionSource is what made an item version.

@@ -34,6 +34,14 @@ func CardContent(content json.RawMessage) (json.RawMessage, error) {
 	if err != nil {
 		return nil, err
 	}
+	err = mapItems(c, "images", func(item map[string]json.RawMessage) error {
+		item["data"] = json.RawMessage("{}")
+		item["sample_data"] = json.RawMessage("{}")
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
 	return json.Marshal(c)
 }
 
